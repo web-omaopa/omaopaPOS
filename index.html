@@ -600,8 +600,11 @@
                         if (userData.role === "kasir") {
                             window.location.href = "pos.html";
                         } else if (userData.role === "spv") {
-                            // SPV langsung ke Persetujuan Void
-                            window.location.href = "void.html";
+                            // SPV langsung ke Persetujuan Void; kalau datang dari link WA
+                            // (index.html?lanjut=<id transaksi>), langsung ke transaksi itu
+                            const lanjut = new URLSearchParams(location.search).get("lanjut") || "";
+                            window.location.href = /^[A-Za-z0-9_-]{1,64}$/.test(lanjut)
+                                ? "void.html?id=" + encodeURIComponent(lanjut) : "void.html";
                         } else {
                             window.location.href = "beranda.html";
                         }
