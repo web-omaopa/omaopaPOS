@@ -104,22 +104,23 @@
            Kasir mengajukan void transaksi HARI INI ke SPV area outletnya
            (riwayat.html, pesan WhatsApp berisi link void.html?id=<id transaksi>).
            SPV (users.role "spv", users.area) di halaman ini:
-           - Setujui: kode 6 angka acak -> kode_void/<id transaksi>
-             { kode, outlet, area, spvUid, spvNama, dibuatPada } (berlaku 15 menit,
-             tidak bisa dibaca kasir) + transaksi.voidSpv { uid, nama, waktu }.
-             Kasir memasukkan kode di Riwayat Penjualan; Firestore Rules
-             mencocokkan kodenya.
+           - Setujui: transaksi.voidSpv { uid, nama, area, waktu }. nama = nama SPV
+             di Pengaturan > Outlet > SPV per Area (area_spv), cadangan nama akun.
+             Persetujuan berlaku 30 menit; di perangkat kasir void berjalan
+             otomatis (Riwayat Penjualan). Tidak ada kode.
            - Tolak: voidStatus "ditolak" + voidTolak*.
            Transaksi hari sebelumnya disetujui Accounting di Riwayat Penjualan.
         ========================================================================= */
-        const BERLAKU_MENIT = 15;
+        const BERLAKU_MENIT = 30;
         let currentUser = null;
         let idDipilih = new URLSearchParams(location.search).get("id") || "";
         let pantauDaftar = null, pantauDipilih = null, pengaturWaktu = null;
-        let trxDipilih = null, kodeDipilih = null;   // kodeDipilih: { kode, dibuatPada(Date) } atau null
+        let trxDipilih = null;
+        let namaSpvArea = "";          // nama SPV di area_spv (Pengaturan > Outlet > SPV per Area)
 
         auth.onAuthStateChanged(function (user) {
-            if (!user) { window.location.href = "index.html"; return; }
+            // Belum login (mis. SPV mengetuk link WA): setelah login kembali ke transaksi ini
+            if (!user) { window.location.href = "index.html" + (idDipilih ? "?lanjut=" + encodeURIComponent(idDipilih) : ""); return; }
             muatUserAktif(db, user).then(function (dataUser) {
                 if (!dataUser) { window.location.href = "index.html"; return; }
                 currentUser = dataUser;
@@ -144,6 +145,12 @@
         function tgl(d) { return d ? ("0" + d.getDate()).slice(-2) + "/" + ("0" + (d.getMonth() + 1)).slice(-2) : "-"; }
         function hariIni(t) { return isoTgl(t._waktu) === isoTgl(new Date()); }
         function areaSaya() { return currentUser.area || ""; }
+        // Persetujuan SPV masih berlaku? hasil: Date batas berlaku, atau null
+        function batasSetuju(t) {
+            const w = t.voidSpv ? keDate(t.voidSpv.waktu) : null;
+            return w ? new Date(w.getTime() + BERLAKU_MENIT * 60000) : null;
+        }
+        function setujuBerlaku(t) { const b = batasSetuju(t); return !!b && b > new Date(); }
 
         function mulaiHalaman() {
             document.getElementById("sidebarContainer").innerHTML = renderSidebar(currentUser, "void");
@@ -151,7 +158,7 @@
             const sub = document.getElementById("subJudul");
             if (currentUser.role !== "spv") {
                 sub.textContent = "";
-                document.getElementById("dipilih").innerHTML = '<div class="pesan">Halaman ini untuk <b>SPV area</b> (memberi kode void ke kasir untuk transaksi hari ini).' +
+                document.getElementById("dipilih").innerHTML = '<div class="pesan">Halaman ini untuk <b>SPV area</b> (menyetujui void transaksi hari ini).' +
                     (cekAksesHalaman(currentUser.role, "riwayat") ? '<br>Permintaan void bisa di-ACC di <a href="riwayat.html">Riwayat Penjualan</a>.' : '') + '</div>';
                 return;
             }
@@ -161,9 +168,12 @@
                 return;
             }
             sub.innerHTML = esc(currentUser.nama || "-") + ' · SPV <b>' + esc(areaSaya()) + '</b>';
+            db.collection("area_spv").doc(areaSaya()).get().then(function (d) {
+                namaSpvArea = d.exists ? (d.data().nama || "") : "";
+            }).catch(function () { namaSpvArea = ""; });
             if (idDipilih) pantauTrx(idDipilih);
             pantauPermintaan();
-            pengaturWaktu = setInterval(function () { if (kodeDipilih) gambarDipilih(); }, 15000);
+            pengaturWaktu = setInterval(function () { if (trxDipilih && trxDipilih.voidSpv) gambarDipilih(); }, 15000);
         }
 
         /* ---------- daftar permintaan hari ini di area SPV ---------- */
@@ -194,7 +204,7 @@
                 const m = t.voidMinta || {};
                 html += '<div class="kartu klik" onclick="pilih(\'' + escJsAttr(t._id) + '\')"><div class="kh"><div><div class="nota">' + esc(t.noNota || t._id) + '</div>' +
                     '<div class="meta">' + esc(t.outlet || "-") + ' · ' + jam(t._waktu) + ' · ' + esc(m.nama || t.kasirNama || "-") + '</div></div>' +
-                    '<span class="status">' + (t.voidSpv ? '🔑 Kode sudah dibuat' : '⏳ Menunggu') + '</span></div>' +
+                    '<span class="status' + (setujuBerlaku(t) ? ' ok' : '') + '">' + (setujuBerlaku(t) ? '✓ Disetujui' : '⏳ Menunggu') + '</span></div>' +
                     '<div class="tot" style="font-size:13.5px;"><span>' + esc(m.alasan || "-") + '</span><span>' + rp(t.total) + '</span></div></div>';
             });
             document.getElementById("daftar").innerHTML = html;
@@ -211,26 +221,17 @@
         /* ---------- transaksi yang dipilih (dari link WA) ---------- */
         function pantauTrx(id) {
             if (pantauDipilih) pantauDipilih();
-            trxDipilih = null; kodeDipilih = null;
+            trxDipilih = null;
             document.getElementById("dipilih").innerHTML = '<div class="pesan">Memuat transaksi...</div>';
             pantauDipilih = db.collection("transactions").doc(id).onSnapshot(function (doc) {
                 if (!doc.exists) { document.getElementById("dipilih").innerHTML = '<div class="pesan">Transaksi tidak ditemukan.</div>'; return; }
                 const t = doc.data({ serverTimestamps: "estimate" });
                 t._id = doc.id; t._waktu = keDate(t.waktu) || new Date(0);
                 trxDipilih = t;
-                if (t.voidSpv && t.status !== "batal") {
-                    db.collection("kode_void").doc(id).get().then(function (k) {
-                        if (!trxDipilih || trxDipilih._id !== id) return;
-                        kodeDipilih = k.exists ? { kode: k.data().kode, dibuatPada: keDate(k.data().dibuatPada) } : null;
-                        gambarDipilih();
-                    }).catch(function () { kodeDipilih = null; gambarDipilih(); });
-                } else {
-                    kodeDipilih = null;
-                    gambarDipilih();
-                }
+                gambarDipilih();
             }, function (e) {
                 document.getElementById("dipilih").innerHTML = '<div class="pesan">Transaksi ini tidak bisa dibuka' +
-                    (e.code === "permission-denied" ? ': bukan permintaan void untuk area kamu.' : ': ' + esc(e.message)) + '</div>';
+                    (e.code === "permission-denied" ? ': bukan permintaan void untuk area kamu, atau permintaannya sudah selesai.' : ': ' + esc(e.message)) + '</div>';
             });
         }
 
@@ -238,11 +239,13 @@
             const t = trxDipilih;
             if (!t) return;
             const m = t.voidMinta || {};
+            const berlaku = setujuBerlaku(t);
             let status = '<span class="status">⏳ Menunggu SPV</span>';
             if (t.status === "batal") status = '<span class="status batal">Void</span>';
             else if (t.voidStatus === "ditolak") status = '<span class="status batal">Ditolak</span>';
+            else if (t.voidStatus === "dibatalkan") status = '<span class="status batal">Dibatalkan kasir</span>';
             else if (t.voidStatus !== "menunggu") status = '<span class="status ok">✓ Berhasil</span>';
-            else if (kodeDipilih) status = '<span class="status ok">✓ Disetujui</span>';
+            else if (berlaku) status = '<span class="status ok">✓ Disetujui</span>';
 
             let html = '<div class="judul-bag">Permintaan dari link</div><div class="kartu on"><div class="kh"><div><div class="nota">' + esc(t.noNota || t._id) + '</div>' +
                 '<div class="meta">' + esc(t.outlet || "-") + ' · ' + tgl(t._waktu) + ' ' + jam(t._waktu) + ' · ' + esc(t.kasirNama || "-") + '</div></div>' + status + '</div>' +
@@ -255,23 +258,21 @@
             html += '</div>';
 
             if (t.status === "batal") {
-                html += '<div class="pesan">Transaksi ini sudah di-void' + (t.voidNama ? ' oleh ' + esc(t.voidNama) : '') + '.</div>';
+                html += '<div class="pesan">✓ Transaksi ini sudah di-void' + (t.voidSpv && t.voidSpv.nama ? ', disetujui ' + esc(t.voidSpv.nama) : '') + '.</div>';
             } else if (t.voidStatus === "ditolak") {
                 html += '<div class="pesan">Permintaan ini sudah ditolak' + (t.voidTolakNama ? ' oleh ' + esc(t.voidTolakNama) : '') + '.</div>';
+            } else if (t.voidStatus === "dibatalkan") {
+                html += '<div class="pesan">Permintaan void ini sudah <b>dibatalkan kasir</b>. Tidak perlu tindakan.</div>';
             } else if (t.voidStatus !== "menunggu") {
                 html += '<div class="pesan">Tidak ada permintaan void untuk transaksi ini.</div>';
             } else if (m.ke !== "spv" || !hariIni(t)) {
                 html += '<div class="pesan">Transaksi dari hari sebelumnya: persetujuannya oleh <b>Accounting</b> di Riwayat Penjualan.</div>';
-            } else if (kodeDipilih) {
-                const sampai = kodeDipilih.dibuatPada ? new Date(kodeDipilih.dibuatPada.getTime() + BERLAKU_MENIT * 60000) : null;
-                const habis = !sampai || sampai <= new Date();
-                html += '<div class="kartu kode-box"><div class="ok">✓ Disetujui</div><div class="kecil">Berikan kode ini ke kasir</div>' +
-                    '<div class="kode-besar">' + esc(kodeDipilih.kode.slice(0, 3) + " " + kodeDipilih.kode.slice(3)) + '</div>' +
-                    '<div class="timer' + (habis ? ' habis' : '') + '">' + (habis ? 'Kode sudah kedaluwarsa' : 'berlaku sampai ' + jam(sampai)) + '</div>' +
-                    '<div class="kecil">Hanya berlaku untuk nota <b>' + esc(t.noNota || t._id) + '</b>, sekali pakai.</div>' +
-                    (habis ? '' : '<button class="b-wa" onclick="balasWa()">🟢 Balas kode ke kasir via WA</button>') +
-                    '<button class="b-sek" onclick="setujui()">' + (habis ? 'Buat kode baru' : 'Buat ulang kode') + '</button></div>';
+            } else if (berlaku) {
+                html += '<div class="kartu kode-box"><div class="ok" style="font-size:15px;">✅ Disetujui</div>' +
+                    '<div class="kecil">Disetujui <b>' + esc(t.voidSpv.nama || "-") + '</b> pukul ' + jam(keDate(t.voidSpv.waktu)) + '.<br>' +
+                    'Kasir ' + esc(t.outlet || "") + ' sudah bisa melakukan void sampai <b>' + jam(batasSetuju(t)) + '</b>.<br>Tidak perlu mengirim apa pun ke kasir.</div></div>';
             } else {
+                if (t.voidSpv) html += '<div class="pesan" style="margin-bottom:8px;">Persetujuan sebelumnya sudah kedaluwarsa (lewat ' + BERLAKU_MENIT + ' menit). Setujui lagi kalau masih perlu.</div>';
                 html += '<div class="tb"><button class="tolak" id="btnTolak" onclick="tolak()">Tolak</button><button class="setuju" id="btnSetuju" onclick="setujui()">Setujui</button></div>';
             }
             html += '<div id="errAksi"></div>';
@@ -284,27 +285,13 @@
         }
         function kunciTombol(v) { ["btnTolak", "btnSetuju"].forEach(function (id) { const b = document.getElementById(id); if (b) b.disabled = v; }); }
 
-        function kodeAcak() {
-            const a = new Uint32Array(1);
-            (window.crypto || window.msCrypto).getRandomValues(a);
-            return ("00000" + (a[0] % 1000000)).slice(-6);
-        }
-
         function setujui() {
             const t = trxDipilih;
             if (!t) return;
             kunciTombol(true);
-            const kode = kodeAcak();
-            const ts = firebase.firestore.FieldValue.serverTimestamp();
-            const batch = db.batch();
-            batch.set(db.collection("kode_void").doc(t._id), {
-                kode: kode, outlet: t.outlet, area: areaSaya(),
-                spvUid: currentUser.uid, spvNama: currentUser.nama || "", dibuatPada: ts
-            });
-            batch.update(db.collection("transactions").doc(t._id), { voidSpv: { uid: currentUser.uid, nama: currentUser.nama || "", waktu: ts } });
-            batch.commit().then(function () {
-                kodeDipilih = { kode: kode, dibuatPada: new Date() };
-                gambarDipilih();
+            db.collection("transactions").doc(t._id).update({
+                voidSpv: { uid: currentUser.uid, nama: namaSpvArea || currentUser.nama || "", area: areaSaya(),
+                    waktu: firebase.firestore.FieldValue.serverTimestamp() }
             }).catch(function (e) {
                 kunciTombol(false);
                 tampilErr(e.code === "permission-denied"
@@ -326,14 +313,6 @@
             }).catch(function (e) { kunciTombol(false); tampilErr("Gagal menolak: " + esc(e.message)); });
         }
 
-        function balasWa() {
-            const t = trxDipilih;
-            if (!t || !kodeDipilih) return;
-            const sampai = kodeDipilih.dibuatPada ? new Date(kodeDipilih.dibuatPada.getTime() + BERLAKU_MENIT * 60000) : null;
-            const teks = "Kode void nota " + (t.noNota || t._id) + " (" + (t.outlet || "") + "): *" + kodeDipilih.kode + "*" +
-                (sampai ? "\nberlaku sampai " + jam(sampai) : "");
-            window.open("https://wa.me/?text=" + encodeURIComponent(teks), "_blank");
-        }
     </script>
 </body>
 </html>
