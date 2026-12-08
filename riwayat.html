@@ -11,7 +11,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
-    <script src="roles.js?v=20261123e"></script>
+    <script src="roles.js?v=20261208a"></script>
     <script src="kas.js?v=20261120a"></script>
     <script src="keuangan.js?v=20261120a"></script>
     <script src="stok-batch.js?v=20261116a"></script>
@@ -175,6 +175,17 @@
         .mv-tombol .batal { background: #fff; border: 1.5px solid #d5dbe3; color: #52606d; }
         #vSimpan { background: #B03A2E; border: 0; color: #fff; }
         #vSimpan.kuning { background: #8A5A00; }
+        #vSimpan.hijau { background: #1FA855; }
+        .mv-spv { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 1.5px solid #e3e8ef; border-radius: 10px; padding: 8px 11px; margin-top: 6px; font-size: 12.5px; background: #fff; cursor: pointer; font-family: inherit; color: #1f2937; }
+        .mv-spv.on { border-color: #1FA855; background: #F1FBF4; }
+        .mv-spv .av { width: 30px; height: 30px; border-radius: 50%; background: #E7EEF8; color: #12305C; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 11.5px; flex: 0 0 30px; }
+        .mv-spv small { display: block; color: #8A95A5; font-size: 11px; }
+        .mv-spv-kosong { font-size: 12px; color: #8A5A00; background: #FFF8E6; border-radius: 9px; padding: 8px 10px; margin-top: 6px; line-height: 1.5; }
+        .kode-in { width: 100%; box-sizing: border-box; height: 56px; border: 1.5px solid #cfd7e2; border-radius: 10px; text-align: center; font-size: 28px; font-weight: 800; letter-spacing: 12px; color: #12305C; font-family: inherit; margin-top: 4px; }
+        .kode-in:focus { outline: none; border-color: #E8A33D; box-shadow: 0 0 0 3px rgba(232,163,61,.2); }
+        .kode-hint { text-align: center; font-size: 11.5px; color: #6b7280; margin-top: 6px; }
+        #kSimpan { background: #B03A2E; border: 0; color: #fff; }
+        #kSimpan:disabled { opacity: .55; cursor: default; }
         #vSimpan:disabled { opacity: .55; cursor: default; }
     </style>
 </head>
@@ -201,9 +212,22 @@
             <div class="mv-alasan" id="vAlasan"></div>
             <label for="vCatatan">Catatan</label>
             <textarea id="vCatatan" maxlength="200" placeholder="mis. pelanggan ganti pesanan"></textarea>
+            <div id="vSpvBlok"></div>
             <div class="mv-efek" id="vEfek"></div>
             <div class="mv-error" id="vError"></div>
             <div class="mv-tombol"><button class="batal" onclick="tutupVoid()">Batal</button><button id="vSimpan" onclick="simpanVoid()">Void sekarang</button></div>
+        </div>
+    </div>
+
+    <!-- Masukkan kode SPV -->
+    <div class="mv-latar" id="modalKode" onclick="if (event.target === this) tutupKode()">
+        <div class="mv" role="dialog" aria-modal="true" aria-labelledby="kJudul">
+            <h3 id="kJudul" class="kuning">🔑 Masukkan kode SPV</h3>
+            <div class="sub" id="kInfo"></div>
+            <input type="text" id="kKode" class="kode-in" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••" onkeydown="if (event.key === 'Enter') kirimKode()">
+            <div class="kode-hint">6 angka dari SPV, berlaku 15 menit</div>
+            <div class="mv-error" id="kError"></div>
+            <div class="mv-tombol"><button class="batal" onclick="tutupKode()">Nanti</button><button id="kSimpan" onclick="kirimKode()">⛔ Void sekarang</button></div>
         </div>
     </div>
 
@@ -425,7 +449,7 @@
         }
 
         function htmlBannerVoid() {
-            if (!bolehSemuaOutlet() || !permintaanVoid.length) return "";
+            if (!bolehAcc() || !permintaanVoid.length) return "";
             return modePermintaan
                 ? '<div class="banner-void"><span>Menampilkan <b>' + permintaanVoid.length + ' permintaan void</b> yang menunggu ACC (semua tanggal &amp; outlet).</span><button onclick="tampilPermintaan(false)">Kembali ke daftar</button></div>'
                 : '<div class="banner-void"><span>⏳ Ada <b>' + permintaanVoid.length + ' permintaan void</b> menunggu ACC.</span><button onclick="tampilPermintaan(true)">Tampilkan</button></div>';
@@ -484,7 +508,6 @@
             html += '</div>' + htmlDetail(daftar.find(function (t) { return t._id === dipilihId; })) + '</div>';
             document.getElementById("isi").innerHTML = html;
             const dipilih = daftar.find(function (t) { return t._id === dipilihId; });
-            if (dipilih) aturTombolVoid(dipilih);
         }
 
         function pilihTrx(id) {
@@ -537,21 +560,28 @@
         }
 
         /* =====================================================================
-           VOID TRANSAKSI
-           - Kasir, transaksi dari shift outletnya yang MASIH BUKA: void langsung.
-           - Kasir, shift sudah ditutup / hari sebelumnya: "Ajukan void"
-             (voidStatus "menunggu", voidMinta {alasan, catatan, uid, nama, waktu}).
-           - Admin/owner/management: void langsung atau ACC / Tolak permintaan.
+           VOID TRANSAKSI (semua void wajib persetujuan)
+           - Kasir, transaksi HARI INI: "Ajukan void" ke SPV area outlet
+             (voidMinta.ke "spv", area, spvUid, spvNama) + pesan WhatsApp berisi
+             link void.html. SPV menyetujui di void.html -> kode 6 angka
+             (koleksi kode_void/<id transaksi>, berlaku 15 menit, tidak bisa
+             dibaca kasir) + voidSpv di transaksi. Kasir memasukkan kode ->
+             void (voidCara "spv", voidKode); Firestore Rules mencocokkan kode.
+           - Kasir, transaksi HARI SEBELUMNYA: "Ajukan void" ke Accounting
+             (voidMinta.ke "accounting"); Accounting / management / owner ACC
+             (voidCara "acc") atau Tolak di halaman ini.
+           - Management / owner / accounting boleh void langsung ("langsung").
            Saat void: status "batal" + voidAlasan, voidCatatan, voidUid, voidNama,
-           voidPada, voidCara ("langsung" | "acc"), voidSesiId; ringkasan_harian
-           dikurangi; kalau shift transaksi masih buka: stok dikembalikan dan
+           voidPada, voidCara, voidSesiId; ringkasan_harian dikurangi; kalau
+           shift transaksi masih buka (bukan Accounting): stok dikembalikan dan
            catatan penjualan shift (sesi_kas) dikurangi.
            Poin member belum dikurangi (perlu dukungan web member).
         ========================================================================= */
         const ALASAN_VOID = ["Salah input", "Pelanggan batal", "Salah metode bayar", "Pesanan dobel", "Lainnya"];
         let sesiBukaKasir = null;      // shift berjalan di outlet kasir (null = tidak ada)
         let voidTrxId = null, voidMode = "langsung", voidAlasan = "";
-        let permintaanVoid = [];       // admin: transaksi dengan voidStatus "menunggu"
+        let dataSpv = null, spvDipilih = null;   // kasir: { area, daftar: [{uid, nama, noWa}] } SPV area outlet
+        let permintaanVoid = [];       // penyetuju: transaksi dengan voidStatus "menunggu"
         let pantauPermintaan = null;
         let modePermintaan = false;    // admin sedang menampilkan daftar permintaan void
 
@@ -559,11 +589,23 @@
 
         function htmlStatus(t) {
             if (dibatalkan(t)) return '<span class="status batal">Void</span>';
-            if (menungguVoid(t)) return '<span class="status tunggu">⏳ Menunggu ACC void</span>';
+            if (menungguVoid(t)) {
+                const ke = (t.voidMinta || {}).ke;
+                if (ke === "spv") return t.voidSpv
+                    ? '<span class="status tunggu">🔑 SPV setuju · masukkan kode</span>'
+                    : '<span class="status tunggu">⏳ Menunggu SPV</span>';
+                if (ke === "accounting") return '<span class="status tunggu">⏳ Menunggu Accounting</span>';
+                return '<span class="status tunggu">⏳ Menunggu ACC void</span>';
+            }
             return '<span class="status">✓ Berhasil</span>';
         }
 
-        // Shift berjalan (sesi_kas status buka) yang mencakup transaksi ini, atau null
+        // Transaksi hari ini (tanggal perangkat) -> jalur SPV; hari sebelumnya -> Accounting
+        function trxHariIni(t) { return isoTgl(t._waktu) === isoTgl(new Date()); }
+        function bolehAcc() { return bolehAccVoid(currentUser.role); }
+
+        // Shift berjalan (sesi_kas status buka) yang mencakup transaksi ini, atau null.
+        // Accounting tidak mengubah stok & rekap shift (hanya penjualan & laporan).
         function sesiBukaUntuk(t) {
             if (currentUser.role === "kasir") {
                 const s = sesiBukaKasir;
@@ -571,6 +613,7 @@
                 const b = keDate(s.data.waktuBuka);
                 return Promise.resolve(b && t._waktu >= b ? s : null);
             }
+            if (currentUser.role === "accounting") return Promise.resolve(null);
             return kasCariSesiAktif(db, t.outlet).then(function (s) {
                 const b = s ? keDate(s.data.waktuBuka) : null;
                 return b && t._waktu >= b ? s : null;
@@ -579,6 +622,7 @@
 
         function htmlAksiDetail(t) {
             let html = "";
+            const kasir = currentUser.role === "kasir";
             if (t.voidStatus === "ditolak" && !dibatalkan(t)) {
                 html += '<div class="info-void ditolak">Permintaan void ditolak' + (t.voidTolakNama ? ' oleh ' + esc(t.voidTolakNama) : '') +
                     (t.voidTolakAlasan ? ': ' + esc(t.voidTolakAlasan) : '') + '</div>';
@@ -586,46 +630,124 @@
             if (dibatalkan(t)) {
                 html += '<div class="info-void batal"><b>Void</b>' + (t.voidNama ? ' oleh ' + esc(t.voidNama) : '') +
                     (keDate(t.voidPada) ? ' · ' + esc(tglPanjang(keDate(t.voidPada))) + ' ' + jam(keDate(t.voidPada)) : '') +
+                    (t.voidCara === "spv" && t.voidSpv ? '<br>Disetujui SPV: <b>' + esc(t.voidSpv.nama || "-") + '</b>' : '') +
+                    (t.voidCara === "acc" ? '<br>Lewat persetujuan (ACC)' : '') +
                     (t.voidAlasan ? '<br>Alasan: <b>' + esc(t.voidAlasan) + '</b>' + (t.voidCatatan ? ', ' + esc(t.voidCatatan) : '') : '') + '</div>';
             } else if (menungguVoid(t)) {
                 const m = t.voidMinta || {};
-                html += '<div class="acc-void"><b>Permintaan void</b> dari ' + esc(m.nama || "-") +
+                const tujuan = m.ke === "spv" ? 'SPV ' + esc(m.area || "") + (m.spvNama ? ' (' + esc(m.spvNama) + ')' : '')
+                    : m.ke === "accounting" ? 'Accounting' : 'admin';
+                html += '<div class="acc-void"><b>Permintaan void</b> ke ' + tujuan + ' · dari ' + esc(m.nama || "-") +
                     (keDate(m.waktu) ? ' · ' + jam(keDate(m.waktu)) + ', ' + esc(keDate(m.waktu).toLocaleDateString("id-ID")) : '') +
                     '<br>Alasan: <b>' + esc(m.alasan || "-") + '</b>' + (m.catatan ? ', ' + esc(m.catatan) : '') +
-                    (bolehSemuaOutlet()
-                        ? '<div class="tb"><button class="tolak" onclick="tolakVoid(\'' + escJsAttr(t._id) + '\')">Tolak</button>' +
-                          '<button class="acc" onclick="bukaVoid(\'' + escJsAttr(t._id) + '\', \'acc\')">ACC void</button></div>'
-                        : '<div style="margin-top:4px;">Menunggu persetujuan admin.</div>') + '</div>';
+                    (t.voidSpv ? '<br>✓ Disetujui SPV <b>' + esc(t.voidSpv.nama || "-") + '</b>, kode sudah dikirim ke kasir.' : '');
+                if (bolehAcc()) {
+                    html += '<div class="tb"><button class="tolak" onclick="tolakVoid(\'' + escJsAttr(t._id) + '\')">Tolak</button>' +
+                        '<button class="acc" onclick="bukaVoid(\'' + escJsAttr(t._id) + '\', \'acc\')">ACC void</button></div>';
+                } else if (kasir && m.ke === "spv") {
+                    html += '<div class="tb"><button class="tolak" onclick="kirimWaUlang(\'' + escJsAttr(t._id) + '\')">Kirim ulang ke SPV</button>' +
+                        '<button class="acc" onclick="bukaKode(\'' + escJsAttr(t._id) + '\')">🔑 Masukkan kode</button></div>';
+                } else {
+                    html += '<div style="margin-top:4px;">Menunggu persetujuan ' + (m.ke === "accounting" ? 'Accounting' : 'admin') + '.</div>';
+                }
+                html += '</div>';
             }
-            const tombolVoid = !dibatalkan(t) && !menungguVoid(t)
-                ? '<button class="btn-void" id="btnVoid" onclick="bukaVoid(\'' + escJsAttr(t._id) + '\')">⛔ Void</button>' : '';
+            let tombolVoid = "", info = "";
+            if (!dibatalkan(t) && !menungguVoid(t)) {
+                if (kasir) {
+                    tombolVoid = '<button class="btn-void ajukan" onclick="bukaVoid(\'' + escJsAttr(t._id) + '\')">⏳ Ajukan void</button>';
+                    info = trxHariIni(t) ? 'Transaksi hari ini: void perlu <b>kode dari SPV area</b>.' : 'Transaksi hari sebelumnya: void perlu persetujuan <b>Accounting</b>.';
+                } else if (bolehAcc()) {
+                    tombolVoid = '<button class="btn-void" onclick="bukaVoid(\'' + escJsAttr(t._id) + '\')">⛔ Void</button>';
+                    info = 'Void langsung tercatat atas nama kamu.';
+                }
+            }
             html += '<div class="aksi-dua"><button class="btn-cetak" onclick="cetakUlang(\'' + escJsAttr(t._id) + '\')">🖨 Cetak Ulang Struk</button>' + tombolVoid + '</div>';
-            if (tombolVoid) html += '<div class="info-void" id="infoVoid">Memeriksa shift…</div>';
+            if (info) html += '<div class="info-void">' + info + '</div>';
             return html;
         }
 
-        // Setelah detail digambar: sesuaikan tombol Void (langsung / ajukan) dengan status shift
-        function aturTombolVoid(t) {
-            const btn = document.getElementById("btnVoid");
-            if (!btn) return;
-            sesiBukaUntuk(t).then(function (s) {
-                const info = document.getElementById("infoVoid");
-                if (!document.getElementById("btnVoid") || dipilihId !== t._id) return;
-                if (s || bolehSemuaOutlet()) {
-                    btn.textContent = "⛔ Void";
-                    if (info) info.textContent = s ? "Shift masih berjalan: void langsung berlaku." : "Shift sudah ditutup: void mengoreksi laporan (stok & rekap shift tidak diubah).";
-                } else {
-                    btn.textContent = "⏳ Ajukan void";
-                    btn.classList.add("ajukan");
-                    if (info) info.textContent = "Shift sudah ditutup: void perlu persetujuan admin.";
-                }
+        function cariTrx(id) { return transaksi.concat(permintaanVoid).find(function (x) { return x._id === id; }); }
+
+        /* ---------- SPV area outlet (untuk kasir) ---------- */
+        // Area outlet (outlet tanpa field area = "Area 1") lalu daftar user role spv di area itu
+        function muatSpv(outlet) {
+            return db.collection("outlets").doc(outlet).get().then(function (doc) {
+                const area = (doc.exists && doc.data().area) || "Area 1";
+                return db.collection("users").where("role", "==", "spv").where("area", "==", area).get().then(function (snap) {
+                    const daftar = [];
+                    snap.forEach(function (d) { const u = d.data(); daftar.push({ uid: d.id, nama: u.nama || "-", noWa: u.noWa || "" }); });
+                    daftar.sort(function (a, b) { return a.nama.localeCompare(b.nama); });
+                    return { area: area, daftar: daftar };
+                });
             });
         }
 
+        function nomorWa(hp) {
+            let s = String(hp || "").replace(/\D/g, "");
+            if (s.indexOf("0") === 0) s = "62" + s.slice(1);
+            else if (s.indexOf("8") === 0) s = "62" + s;
+            return s;
+        }
+        function samarkanWa(hp) {
+            const d = String(hp || "").replace(/\D/g, "");
+            return d.length > 8 ? d.slice(0, 4) + "****" + d.slice(-4) : d;
+        }
+
+        function pesanWaVoid(t, alasan, catatan) {
+            return "🔴 *Permintaan VOID*\n" +
+                "Outlet: " + (t.outlet || "-") + "\n" +
+                "Nota: " + (t.noNota || t._id) + " (" + isoTgl(t._waktu).split("-").reverse().join("/") + " " + jam(t._waktu) + ")\n" +
+                "Total: " + rp(t.total) + " · " + (t.metodeBayar || "Tunai") + "\n" +
+                "Alasan: " + alasan + (catatan ? "\nCatatan: " + catatan : "") + "\n" +
+                "Kasir: " + (currentUser.nama || "-") + "\n\n" +
+                "Setujui di sini:\n" + location.origin + location.pathname.replace(/[^\/]*$/, "") + "void.html?id=" + encodeURIComponent(t._id);
+        }
+
+        // Buka jendela kosong dulu (masih dalam klik supaya tidak diblokir), alamat WA diisi setelah data tersimpan
+        function siapkanJendelaWa() { try { return window.open("about:blank", "_blank"); } catch (e) { return null; } }
+        // Tanpa nomor: WhatsApp terbuka dengan pesan siap kirim, kasir memilih kontak SPV sendiri
+        function arahkanWa(jendela, noWa, teks) {
+            const url = "https://wa.me/" + (noWa ? nomorWa(noWa) : "") + "?text=" + encodeURIComponent(teks);
+            if (jendela && !jendela.closed) jendela.location.href = url; else window.open(url, "_blank");
+        }
+
+        function renderSpv() {
+            const el = document.getElementById("vSpvBlok");
+            if (voidMode !== "spv") { el.innerHTML = ""; return; }
+            if (!dataSpv) { el.innerHTML = '<div class="mv-spv-kosong">Memuat SPV area…</div>'; return; }
+            if (!dataSpv.daftar.length) {
+                el.innerHTML = '<label>SPV ' + esc(dataSpv.area) + '</label><div class="mv-spv-kosong">Belum ada akun SPV untuk <b>' + esc(dataSpv.area) +
+                    '</b>. Pesan WhatsApp tetap bisa dikirim (pilih kontak SPV sendiri), tapi kode hanya bisa dibuat oleh akun SPV area ini. Minta admin menambahkannya di Pengaturan › User.</div>';
+                return;
+            }
+            el.innerHTML = '<label>SPV ' + esc(dataSpv.area) + '</label>' + dataSpv.daftar.map(function (s) {
+                const ini = s.nama.split(/\s+/).map(function (k) { return k.charAt(0); }).join("").slice(0, 2).toUpperCase();
+                return '<button type="button" class="mv-spv' + (spvDipilih === s.uid ? ' on' : '') + '" onclick="pilihSpv(\'' + escJsAttr(s.uid) + '\')">' +
+                    '<span class="av">' + esc(ini) + '</span><span>' + esc(s.nama) + '<small>' + (s.noWa ? 'WA ' + esc(samarkanWa(s.noWa)) : 'no. WA tidak diisi: pilih kontak di WhatsApp') + '</small></span></button>';
+            }).join("");
+        }
+        function pilihSpv(uid) { spvDipilih = uid; renderSpv(); aturTombolSimpan(); }
+        function spvTerpilih() { return dataSpv && dataSpv.daftar.find(function (s) { return s.uid === spvDipilih; }) || null; }
+
+        function aturTombolSimpan() {
+            const btn = document.getElementById("vSimpan");
+            if (voidMode === "spv") {
+                const s = spvTerpilih();
+                btn.textContent = s && s.noWa ? "🟢 Kirim ke SPV via WhatsApp" : "🟢 Kirim via WhatsApp (pilih kontak SPV)";
+                btn.className = "hijau";
+            } else if (voidMode === "accounting") {
+                btn.textContent = "Ajukan ke Accounting"; btn.className = "kuning";
+            } else {
+                btn.textContent = voidMode === "acc" ? "ACC void" : "Void sekarang"; btn.className = "";
+            }
+        }
+
         function bukaVoid(id, mode) {
-            const t = transaksi.concat(permintaanVoid).find(function (x) { return x._id === id; });
+            const t = cariTrx(id);
             if (!t) return;
             voidTrxId = id;
+            dataSpv = null; spvDipilih = null;
             voidAlasan = mode === "acc" && t.voidMinta ? t.voidMinta.alasan : "";
             document.getElementById("vCatatan").value = mode === "acc" && t.voidMinta ? (t.voidMinta.catatan || "") : "";
             document.getElementById("vError").style.display = "none";
@@ -633,31 +755,59 @@
                 '<span>No. Nota</span><b>' + esc(t.noNota || t._id) + '</b>' +
                 '<span>Waktu</span><b>' + esc(t._waktu.toLocaleDateString("id-ID")) + ' | ' + jam(t._waktu) + '</b>' +
                 '<span>Total · ' + esc(t.metodeBayar || "Tunai") + '</span><b>' + rp(t.total) + '</b>';
-            document.getElementById("vEfek").textContent = "Memeriksa shift…";
+            const judul = document.getElementById("vJudul"), efek = document.getElementById("vEfek");
             const btn = document.getElementById("vSimpan");
-            btn.disabled = true;
-            document.getElementById("modalVoid").classList.add("tampil");
             renderAlasanVoid();
+            document.getElementById("modalVoid").classList.add("tampil");
+
+            if (currentUser.role === "kasir") {
+                voidMode = trxHariIni(t) ? "spv" : "accounting";
+                judul.textContent = voidMode === "spv" ? "⏳ Ajukan void · hari ini" : "⏳ Ajukan void · hari sebelumnya";
+                judul.className = "kuning";
+                document.getElementById("vSub").innerHTML = voidMode === "spv"
+                    ? 'Minta persetujuan SPV area. Setelah SPV setuju, kamu menerima <b>kode 6 angka</b> lewat WhatsApp untuk dimasukkan di sini.'
+                    : 'Transaksi dari hari sebelumnya: permintaan dikirim ke <b>Accounting</b> untuk disetujui.';
+                efek.className = "mv-efek kuning";
+                efek.innerHTML = voidMode === "spv"
+                    ? "Setelah kode dimasukkan: penjualan &amp; laporan dikoreksi. Kalau shift masih buka, stok dikembalikan &amp; penjualan shift ikut dikurangi."
+                    : "Setelah di-ACC Accounting: penjualan &amp; laporan dikoreksi. Stok dan rekap shift yang sudah ditutup tidak diubah.";
+                btn.disabled = voidMode === "spv";
+                aturTombolSimpan();
+                renderSpv();
+                if (voidMode === "spv") {
+                    muatSpv(t.outlet).then(function (h) {
+                        if (voidTrxId !== id) return;
+                        dataSpv = h;
+                        const awal = h.daftar.find(function (s) { return s.noWa; }) || h.daftar[0];
+                        spvDipilih = awal ? awal.uid : null;
+                        renderSpv(); aturTombolSimpan();
+                        btn.disabled = false;
+                    }).catch(function (e) {
+                        if (voidTrxId !== id) return;
+                        dataSpv = { area: "", daftar: [] };
+                        document.getElementById("vSpvBlok").innerHTML = '<div class="mv-spv-kosong">Daftar SPV belum bisa dimuat: ' + esc(e.message) + '</div>';
+                        btn.disabled = false;
+                    });
+                }
+                return;
+            }
+
+            // Penyetuju (management / owner / accounting): void langsung atau ACC
+            voidMode = mode === "acc" ? "acc" : "langsung";
+            document.getElementById("vSpvBlok").innerHTML = "";
+            efek.textContent = "Memeriksa shift…";
+            btn.disabled = true;
             sesiBukaUntuk(t).then(function (s) {
                 if (voidTrxId !== id) return;
                 const pcs = (t.items || []).filter(function (it) { return it.kategori !== "Topping"; }).reduce(function (a, it) { return a + (Number(it.qty) || 0); }, 0);
-                if (mode === "acc") voidMode = "acc";
-                else voidMode = (s || bolehSemuaOutlet()) ? "langsung" : "ajukan";
-                const judul = document.getElementById("vJudul");
-                judul.textContent = voidMode === "ajukan" ? "⏳ Ajukan void" : voidMode === "acc" ? "⛔ ACC void" : "⛔ Void transaksi";
-                judul.className = voidMode === "ajukan" ? "kuning" : "";
-                document.getElementById("vSub").innerHTML = voidMode === "ajukan"
-                    ? 'Transaksi ini dari shift yang <b>sudah ditutup</b>, jadi void perlu persetujuan admin.'
-                    : 'Transaksi akan dibatalkan. Tindakan ini tercatat atas nama kamu.';
-                const efek = document.getElementById("vEfek");
-                efek.className = "mv-efek" + (voidMode === "ajukan" ? " kuning" : "");
-                efek.innerHTML = voidMode === "ajukan"
-                    ? "Setelah di-ACC admin: penjualan &amp; laporan dikoreksi. Stok tidak dikembalikan dan rekap shift yang sudah ditutup tidak diubah."
-                    : s
-                        ? "✓ Stok " + pcs + " pcs dikembalikan ke " + esc(t.outlet) + "<br>✓ Penjualan shift berkurang <b>" + rp(t.total) + "</b> (" + esc(t.metodeBayar || "Tunai") + ")<br>✓ Penjualan &amp; laporan dikoreksi"
-                        : "✓ Penjualan &amp; laporan dikoreksi<br>Shift transaksi ini sudah ditutup: stok &amp; rekap shift tidak diubah.";
-                btn.textContent = voidMode === "ajukan" ? "Ajukan ke admin" : voidMode === "acc" ? "ACC void" : "Void sekarang";
-                btn.className = voidMode === "ajukan" ? "kuning" : "";
+                judul.textContent = voidMode === "acc" ? "⛔ ACC void" : "⛔ Void transaksi";
+                judul.className = "";
+                document.getElementById("vSub").innerHTML = 'Transaksi akan dibatalkan. Tindakan ini tercatat atas nama kamu.';
+                efek.className = "mv-efek";
+                efek.innerHTML = s
+                    ? "✓ Stok " + pcs + " pcs dikembalikan ke " + esc(t.outlet) + "<br>✓ Penjualan shift berkurang <b>" + rp(t.total) + "</b> (" + esc(t.metodeBayar || "Tunai") + ")<br>✓ Penjualan &amp; laporan dikoreksi"
+                    : "✓ Penjualan &amp; laporan dikoreksi<br>Stok &amp; rekap shift tidak diubah" + (currentUser.role === "accounting" ? "." : " (shift transaksi ini sudah ditutup).");
+                aturTombolSimpan();
                 btn.disabled = false;
                 btn.dataset.sesi = s ? s.id : "";
             });
@@ -680,26 +830,94 @@
             if (voidAlasan === "Lainnya" && !catatan) return salah("Tulis alasannya di kolom catatan.");
             const btn = document.getElementById("vSimpan");
             const id = voidTrxId, sesiId = btn.dataset.sesi || "";
+            const t = cariTrx(id);
             btn.disabled = true;
-            const proses = voidMode === "ajukan"
-                ? db.collection("transactions").doc(id).update({
-                    voidStatus: "menunggu",
-                    voidMinta: { alasan: voidAlasan, catatan: catatan, uid: currentUser.uid, nama: currentUser.nama || "", waktu: firebase.firestore.FieldValue.serverTimestamp() }
-                })
-                : jalankanVoid(id, voidAlasan, catatan, sesiId, voidMode);
-            proses.then(function () {
+
+            if (voidMode === "spv" || voidMode === "accounting") {
+                const spv = voidMode === "spv" ? spvTerpilih() : null;
+                const jendela = voidMode === "spv" ? siapkanJendelaWa() : null;
+                const minta = { alasan: voidAlasan, catatan: catatan, uid: currentUser.uid, nama: currentUser.nama || "",
+                    waktu: firebase.firestore.FieldValue.serverTimestamp(), ke: voidMode };
+                if (voidMode === "spv") {
+                    minta.area = dataSpv ? dataSpv.area : "";
+                    if (spv) { minta.spvUid = spv.uid; minta.spvNama = spv.nama; }
+                }
+                db.collection("transactions").doc(id).update({ voidStatus: "menunggu", voidMinta: minta }).then(function () {
+                    if (jendela) arahkanWa(jendela, spv ? spv.noWa : "", pesanWaVoid(t, voidAlasan, catatan));
+                    tutupVoid();
+                    if (voidMode === "spv") bukaKode(id);
+                }).catch(function (e) {
+                    if (jendela) jendela.close();
+                    btn.disabled = false;
+                    salah(e.code === "permission-denied" ? "Ditolak aturan Firestore. Coba muat ulang halaman." : "Gagal: " + esc(e.message));
+                });
+                return;
+            }
+
+            jalankanVoid(id, voidAlasan, catatan, sesiId, voidMode).then(function () {
                 tutupVoid();
             }).catch(function (e) {
                 btn.disabled = false;
-                salah(e.code === "permission-denied"
-                    ? "Ditolak aturan Firestore. Kalau shift transaksi ini sudah ditutup, gunakan <b>Ajukan void</b>."
-                    : "Gagal: " + esc(e.message));
+                salah(e.code === "permission-denied" ? "Ditolak aturan Firestore." : "Gagal: " + esc(e.message));
+            });
+        }
+
+        /* ---------- Kirim ulang WA ke SPV ---------- */
+        function kirimWaUlang(id) {
+            const t = cariTrx(id);
+            if (!t) return;
+            const m = t.voidMinta || {};
+            const jendela = siapkanJendelaWa();
+            muatSpv(t.outlet).then(function (h) {
+                const spv = h.daftar.find(function (s) { return s.uid === m.spvUid && s.noWa; }) || h.daftar.find(function (s) { return s.noWa; });
+                arahkanWa(jendela, spv ? spv.noWa : "", pesanWaVoid(t, m.alasan || "-", m.catatan || ""));
+            }).catch(function () { arahkanWa(jendela, "", pesanWaVoid(t, m.alasan || "-", m.catatan || "")); });
+        }
+
+        /* ---------- Masukkan kode SPV ---------- */
+        let kodeTrxId = null;
+        function bukaKode(id) {
+            const t = cariTrx(id);
+            if (!t) return;
+            kodeTrxId = id;
+            document.getElementById("kInfo").innerHTML = 'Nota <b>' + esc(t.noNota || t._id) + '</b> · ' + rp(t.total) + ' · ' + esc(t.metodeBayar || "Tunai") +
+                '. Minta kode ke SPV ' + esc((t.voidMinta || {}).area || "") + ' kalau belum menerimanya.';
+            const inp = document.getElementById("kKode");
+            inp.value = "";
+            document.getElementById("kError").style.display = "none";
+            document.getElementById("kSimpan").disabled = false;
+            document.getElementById("modalKode").classList.add("tampil");
+            setTimeout(function () { inp.focus(); }, 50);
+        }
+        function tutupKode() { document.getElementById("modalKode").classList.remove("tampil"); kodeTrxId = null; }
+
+        function kirimKode() {
+            const err = document.getElementById("kError");
+            const kode = document.getElementById("kKode").value.replace(/\D/g, "");
+            err.style.display = "none";
+            if (kode.length !== 6) { err.textContent = "Kode terdiri dari 6 angka."; err.style.display = "block"; return; }
+            const id = kodeTrxId, t = cariTrx(id);
+            if (!t) return;
+            const m = t.voidMinta || {};
+            const btn = document.getElementById("kSimpan");
+            btn.disabled = true;
+            sesiBukaUntuk(t).then(function (s) {
+                return jalankanVoid(id, m.alasan || "-", m.catatan || "", s ? s.id : "", "spv", kode);
+            }).then(function () {
+                tutupKode();
+            }).catch(function (e) {
+                btn.disabled = false;
+                err.textContent = e.code === "permission-denied"
+                    ? "Kode tidak cocok, sudah kedaluwarsa (15 menit), atau SPV belum menyetujui. Minta kode baru ke SPV."
+                    : "Gagal: " + e.message;
+                err.style.display = "block";
             });
         }
 
         /* Void dalam satu transaksi Firestore: status transaksi, ringkasan
-           harian, dan (kalau shift masih buka) stok + catatan penjualan shift. */
-        function jalankanVoid(id, alasan, catatan, sesiId, cara) {
+           harian, dan (kalau shift masih buka) stok + catatan penjualan shift.
+           cara: "langsung" (penyetuju) | "acc" (penyetuju meng-ACC permintaan) | "spv" (kasir + kode SPV) */
+        function jalankanVoid(id, alasan, catatan, sesiId, cara, kode) {
             const trxRef = db.collection("transactions").doc(id);
             const sesiRef = sesiId ? db.collection("sesi_kas").doc(sesiId) : null;
             return keuMuatDetailKategori(db).then(function () {
@@ -763,9 +981,10 @@
                                 status: "batal", voidAlasan: alasan, voidCatatan: catatan || "",
                                 voidUid: currentUser.uid, voidNama: currentUser.nama || "",
                                 voidPada: firebase.firestore.FieldValue.serverTimestamp(),
-                                voidCara: cara === "acc" ? "acc" : "langsung", voidSesiId: sesiMasihBuka ? sesiId : null
+                                voidCara: cara === "acc" || cara === "spv" ? cara : "langsung", voidSesiId: sesiMasihBuka ? sesiId : null
                             };
-                            if (cara === "acc") ubah.voidStatus = "disetujui";
+                            if (cara === "acc" || cara === "spv") ubah.voidStatus = "disetujui";
+                            if (cara === "spv") ubah.voidKode = kode;
                             tx.update(trxRef, ubah);
                         });
                     });
@@ -783,9 +1002,9 @@
             }).catch(function (e) { alert("Gagal menolak: " + e.message); });
         }
 
-        // Admin: pantau semua permintaan void yang menunggu (semua tanggal)
+        // Penyetuju: pantau semua permintaan void yang menunggu (semua tanggal)
         function pantauPermintaanVoid() {
-            if (!bolehSemuaOutlet()) return;
+            if (!bolehAcc()) return;
             if (pantauPermintaan) pantauPermintaan();
             pantauPermintaan = db.collection("transactions").where("voidStatus", "==", "menunggu").onSnapshot(function (snap) {
                 permintaanVoid = [];

@@ -21,7 +21,8 @@ Sistem kasir (POS) multi-outlet untuk Oma Opa. Situs: https://pos.omaopa.store (
 - `laporan.html` : daftar laporan + Rekap penjualan, Penjualan per produk, Laba Rugi (termasuk beban pengeluaran outlet & selisih kas), Kas & Pengeluaran, Waste (filter, download Excel/PDF)
 - `keuangan.js` : akun penjualan/COGS/diskon per detail kategori (bawaan + tambahan dari Pengaturan › Pemetaan & HPP, koleksi `detail_kategori`; halaman memanggil `keuDengarDetailKategori`/`keuMuatDetailKategori`), `AKUN_LR` (susunan Laba Rugi = Profit Loss Report ESB), `AKUN_PENGELUARAN` (kategori pengeluaran -> akun beban), akun waste & selisih kas
 - `member.js` : pencarian member di Kasir (baris "+ Pilih member" di atas Subtotal membuka jendela kecil; nama -> nama + no HP disamarkan). Data dari API web member (`MEMBER_API_URL`, belum diisi); sebelum tersambung pakai data contoh hanya di localhost / `?member=contoh`. Transaksi menyimpan `member: {id, nama, hp}` atau null
-- `riwayat.html` : Riwayat Penjualan (menu sidebar, juga untuk kasir): filter tanggal / shift (`?shift=<id sesi_kas>` dari kartu Penjualan di Shift & Kas), cari nota/member, metode, status; detail transaksi + cetak ulang struk. Kasir hanya melihat transaksinya sendiri (kueri `kasirUid` + `waktu`, butuh index gabungan transactions kasirUid+waktu); admin semua outlet. Void: kasir langsung selama shift transaksi masih buka (stok kembali, sesi_kas & ringkasan_harian dikurangi); shift sudah ditutup -> "Ajukan void" (`voidStatus` menunggu/disetujui/ditolak, `voidMinta`), admin ACC/Tolak. Field void di transaksi: `voidAlasan`, `voidCatatan`, `voidUid`, `voidNama`, `voidPada`, `voidCara`, `voidSesiId`. Poin member belum dikurangi
+- `riwayat.html` : Riwayat Penjualan (menu sidebar, juga untuk kasir): filter tanggal / shift (`?shift=<id sesi_kas>` dari kartu Penjualan di Shift & Kas), cari nota/member, metode, status; detail transaksi + cetak ulang struk. Kasir hanya melihat transaksinya sendiri (kueri `kasirUid` + `waktu`, butuh index gabungan transactions kasirUid+waktu); admin semua outlet. Void (semua wajib persetujuan): kasir "Ajukan void" (`voidStatus` menunggu/disetujui/ditolak, `voidMinta` {alasan, catatan, uid, nama, waktu, ke, area, spvUid, spvNama}); transaksi HARI INI -> `ke: "spv"`, pesan WhatsApp ke SPV area outlet berisi link `void.html?id=`, SPV memberi kode 6 angka, kasir memasukkan kode (`voidCara: "spv"`, `voidKode`; Rules mencocokkan dengan `kode_void`, berlaku 15 menit); HARI SEBELUMNYA -> `ke: "accounting"`, Accounting/management/owner ACC (`voidCara: "acc"`) atau Tolak. Management/owner/accounting boleh void langsung (`ROLE_ACC_VOID` di roles.js); admin tidak. Field void lain: `voidAlasan`, `voidCatatan`, `voidUid`, `voidNama`, `voidPada`, `voidSesiId`, `voidSpv` {uid, nama, waktu}. Stok & rekap shift hanya dikoreksi kalau shift transaksi masih buka (bukan oleh Accounting). Poin member belum dikurangi
+- `void.html` : Persetujuan Void untuk SPV (role `spv`, users.`area` + `noWa` opsional, diatur di Pengaturan › User): buka dari link WA, Setujui -> kode 6 angka (kode_void) + Balas via WA, atau Tolak; daftar permintaan hari ini di areanya. Login SPV langsung diarahkan ke sini
 
 ## Koleksi Firestore yang dipakai
 users, outlets, products, stock, transfer_stok, promo, mode_penjualan,
@@ -33,10 +34,11 @@ rute_transfer (ID = dua nama outlet urut abjad digabung "__": rute transfer lint
 transfer_stok.items[].batchDikirim (kirim selalu FIFO, kue paling lama dulu; membawa masa berlaku ke outlet penerima; field lama `mintaBaru` diabaikan),
 kategori_pengeluaran (ID = nama: ikon/akun/nonaktif untuk kategori pengeluaran tambahan atau ubahan; bawaan di `kas.js` KATEGORI_PENGELUARAN_BAWAAN, diatur di Pengaturan › Kategori Pengeluaran), akun_lr (ID = kode: akun beban tambahan Laba Rugi, kelompok operasional/lain, lihat `keuangan.js` keuTerapkanAkunLR),
 sesi_kas, pengeluaran (skema di komentar atas `kas.js`),
+kode_void (ID = id transaksi: { kode, outlet, area, spvUid, spvNama, dibuatPada } kode void dari SPV; kasir tidak bisa membaca), users.area & users.noWa (role spv),
 waste_stok (skema di komentar atas `stok-batch.js`)
 
 ## Role
-management, admin, owner, kasir (forecaster disebut untuk pembuatan transfer).
+management, admin, owner, kasir (forecaster disebut untuk pembuatan transfer), spv (persetujuan void hari ini per area), accounting (persetujuan void hari sebelumnya, Riwayat & Laporan).
 Hak akses diubah di `roles.js`, bukan di tiap halaman.
 
 ## Aturan kerja untuk Claude

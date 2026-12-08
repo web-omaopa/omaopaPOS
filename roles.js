@@ -18,6 +18,7 @@ const HALAMAN_INFO = {
     alokasi:        { href: "alokasi.html",        icon: "📋", title: "Manajemen Menu", desc: "Rencana, lapor & approval stok", dibangun: true },
     transfer:       { href: "transfer.html",       icon: "🚚", title: "Transfer",        desc: "Kirim & terima stok antar outlet",  dibangun: true },
     riwayat:        { href: "riwayat.html",        icon: "🕘", title: "Riwayat Penjualan", desc: "Riwayat transaksi & cetak ulang struk", dibangun: true },
+    void:           { href: "void.html",           icon: "✅", title: "Persetujuan Void", desc: "Setujui / tolak permintaan void & beri kode ke kasir", dibangun: true },
     laporan:        { href: "laporan.html",        icon: "📊", title: "Laporan",         desc: "Rekap & download laporan penjualan",         dibangun: true },
     pengaturan:     { href: "pengaturan.html",     icon: "⚙️", title: "Pengaturan",      desc: "Kelola produk, outlet, & user",     dibangun: true },
     // Shift & Kas sengaja paling bawah di menu
@@ -33,8 +34,21 @@ const ROLE_PERMISSIONS = {
     admin:      ["kasir", "stok", "pengaturan", "alokasi", "transfer", "riwayat", "laporan"],
     owner:      ["kasir", "stok", "pengaturan", "alokasi", "transfer", "riwayat", "laporan"],
     kasir:      ["kasir", "kas", "alokasi", "stok", "transfer", "riwayat"],
-    forecaster: ["stok", "transfer", "laporan"]
+    forecaster: ["stok", "transfer", "laporan"],
+    // SPV per area (users.area, users.noWa): menyetujui void HARI INI lewat kode
+    spv:        ["void"],
+    // Accounting: menyetujui void HARI SEBELUMNYA di Riwayat Penjualan
+    accounting: ["riwayat", "laporan"]
 };
+
+/* Role yang boleh void langsung & meng-ACC / menolak permintaan void
+   (Riwayat Penjualan). Kasir selalu lewat persetujuan: hari ini -> kode SPV
+   area, hari sebelumnya -> Accounting. Dipakai juga di Firestore Rules. */
+const ROLE_ACC_VOID = ["management", "owner", "accounting"];
+
+function bolehAccVoid(role) {
+    return ROLE_ACC_VOID.indexOf(role) !== -1;
+}
 
 /* Role yang boleh MEMBUAT perintah transfer antar outlet (di halaman Stok).
    Kasir hanya mengirim / menerima sesuai perintah, tidak bisa membuat

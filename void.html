@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="preconnect" href="https://www.gstatic.com">
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+    <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
+    <title>Oma Opa POS - Persetujuan Void</title>
+
+    <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+    <script src="roles.js?v=20261208a"></script>
+
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: Arial, Helvetica, sans-serif; background: #ffffff; color: #1f2937; }
+        .app-layout { display: flex; min-height: 100vh; }
+
+        .sidebar { width: 190px; flex-shrink: 0; background: #12305C; border-right: 1px solid #0B2245; padding: 20px 14px; display: flex; flex-direction: column; }
+        .sidebar-logo { display: block; max-width: 140px; height: auto; margin-bottom: 18px; }
+        .sidebar .nav-item { display: block; padding: 9px 12px; border-radius: 8px; font-size: 12px; color: #B8C7E0; text-decoration: none; margin-bottom: 4px; }
+        .sidebar .nav-item:hover { background: #1B3F73; }
+        .sidebar .nav-item.active { background: #ffffff; color: #12305C; font-weight: 700; }
+        .sidebar .nav-item.disabled { color: #5A6B8C; pointer-events: none; }
+        .sidebar .nav-divider { border-top: 1px solid rgba(255,255,255,0.15); margin: 14px 0 10px; }
+        .sidebar .nav-label { font-size: 10px; font-weight: 700; color: #8AA0C7; text-transform: uppercase; padding: 0 12px; margin-bottom: 6px; }
+        .sidebar .user-block { margin-top: auto; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.15); }
+        .sidebar .user-name { font-size: 12px; font-weight: 700; color: #ffffff; }
+        .sidebar .user-role { font-size: 10px; color: #8AA0C7; margin-bottom: 8px; }
+        .sidebar .logout-link { font-size: 11px; color: #FF8A80; background: none; border: none; cursor: pointer; padding: 0; }
+
+        .content { flex: 1; min-width: 0; padding: 22px 26px 60px; background: #F4F6FA; }
+        @media (max-width: 800px) { .content { padding: 16px 14px 60px; } }
+        .wadah { max-width: 520px; }
+
+        h2 { font-size: 18px; font-weight: 800; color: #12305C; }
+        .top-sub { font-size: 12px; color: #6b7280; margin: 4px 0 16px; }
+        .judul-bag { font-size: 11px; font-weight: 800; color: #6b7280; text-transform: uppercase; letter-spacing: .04em; margin: 18px 0 8px; }
+
+        .kartu { background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
+        .kartu.klik { cursor: pointer; }
+        .kartu.klik:hover { border-color: #12305C; }
+        .kartu.on { border: 1.5px solid #12305C; }
+        .kh { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+        .nota { font-size: 15px; font-weight: 800; color: #12305C; word-break: break-all; }
+        .meta { font-size: 11.5px; color: #6b7280; margin-top: 3px; }
+        .status { font-size: 10.5px; font-weight: 800; border-radius: 9px; padding: 3px 9px; white-space: nowrap; background: #FFF4D6; color: #8A5A00; }
+        .status.ok { background: #E7F6ED; color: #1E7D32; }
+        .status.batal { background: #FDEAEA; color: #B03A2E; }
+        .garis { border-top: 1px dashed #dde3ea; margin: 10px 0; }
+        .it { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; padding: 4px 0; }
+        .it .q { display: inline-block; min-width: 24px; height: 21px; border-radius: 6px; background: #12305C; color: #fff; font-size: 11px; font-weight: 800; text-align: center; line-height: 21px; margin-right: 8px; padding: 0 4px; }
+        .tot { display: flex; justify-content: space-between; font-size: 15px; font-weight: 800; color: #12305C; padding-top: 6px; }
+        .alasan { background: #FFF8E6; border: 1px solid #F1D58C; border-radius: 10px; padding: 9px 12px; margin-top: 10px; font-size: 12.5px; color: #5C4300; line-height: 1.5; }
+        .tb { display: flex; gap: 8px; margin-top: 12px; }
+        .tb button { flex: 1; height: 42px; border-radius: 9px; font-size: 13.5px; font-weight: 800; cursor: pointer; font-family: inherit; }
+        .tb .tolak { background: #fff; border: 1.5px solid #d5dbe3; color: #52606d; }
+        .tb .setuju { flex: 1.4; background: #1E7D32; border: 0; color: #fff; }
+        .tb button:disabled { opacity: .55; cursor: default; }
+        .kode-box { text-align: center; }
+        .kode-box .ok { color: #1E7D32; font-weight: 800; font-size: 13px; }
+        .kode-besar { font-size: 38px; font-weight: 800; letter-spacing: 8px; color: #12305C; margin: 8px 0 2px; }
+        .timer { font-size: 12px; font-weight: 700; color: #8A5A00; }
+        .timer.habis { color: #B03A2E; }
+        .kecil { font-size: 11.5px; color: #6b7280; line-height: 1.5; margin-top: 8px; }
+        .b-wa { width: 100%; height: 44px; border-radius: 10px; border: 0; background: #1FA855; color: #fff; font-weight: 800; font-size: 13.5px; margin-top: 12px; cursor: pointer; font-family: inherit; }
+        .b-sek { width: 100%; height: 40px; border-radius: 10px; border: 1.5px solid #d5dbe3; background: #fff; color: #52606d; font-weight: 700; font-size: 13px; margin-top: 8px; cursor: pointer; font-family: inherit; }
+        .pesan { background: #fff; border: 1px dashed #cfd7e2; border-radius: 12px; padding: 18px 16px; font-size: 12.5px; color: #52606d; line-height: 1.6; text-align: center; }
+        .pesan a { color: #12305C; font-weight: 700; }
+        .err { background: #FDEAEA; color: #B03A2E; border-radius: 8px; padding: 8px 10px; font-size: 12px; margin-top: 10px; }
+    </style>
+</head>
+<body>
+    <div class="app-layout">
+        <div class="sidebar" id="sidebarContainer"></div>
+        <div class="content" id="mainContent">
+            <div class="wadah">
+                <h2>Persetujuan Void</h2>
+                <div class="top-sub" id="subJudul">Memuat...</div>
+                <div id="dipilih"></div>
+                <div id="daftar"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyC5nxXV7YPTEq160fLoqBBKtvwaHBQljfc",
+            authDomain: "omaopa-pos.firebaseapp.com",
+            projectId: "omaopa-pos",
+            storageBucket: "omaopa-pos.firebasestorage.app",
+            messagingSenderId: "101370933916",
+            appId: "1:101370933916:web:129ebea30dd9e59508f359"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = siapkanFirestore();
+
+        /* =====================================================================
+           PERSETUJUAN VOID (SPV per area)
+           Kasir mengajukan void transaksi HARI INI ke SPV area outletnya
+           (riwayat.html, pesan WhatsApp berisi link void.html?id=<id transaksi>).
+           SPV (users.role "spv", users.area) di halaman ini:
+           - Setujui: kode 6 angka acak -> kode_void/<id transaksi>
+             { kode, outlet, area, spvUid, spvNama, dibuatPada } (berlaku 15 menit,
+             tidak bisa dibaca kasir) + transaksi.voidSpv { uid, nama, waktu }.
+             Kasir memasukkan kode di Riwayat Penjualan; Firestore Rules
+             mencocokkan kodenya.
+           - Tolak: voidStatus "ditolak" + voidTolak*.
+           Transaksi hari sebelumnya disetujui Accounting di Riwayat Penjualan.
+        ========================================================================= */
+        const BERLAKU_MENIT = 15;
+        let currentUser = null;
+        let idDipilih = new URLSearchParams(location.search).get("id") || "";
+        let pantauDaftar = null, pantauDipilih = null, pengaturWaktu = null;
+        let trxDipilih = null, kodeDipilih = null;   // kodeDipilih: { kode, dibuatPada(Date) } atau null
+
+        auth.onAuthStateChanged(function (user) {
+            if (!user) { window.location.href = "index.html"; return; }
+            muatUserAktif(db, user).then(function (dataUser) {
+                if (!dataUser) { window.location.href = "index.html"; return; }
+                currentUser = dataUser;
+                siapkanRole(currentUser.role, mulaiHalaman);
+            });
+        });
+
+        function logout() {
+            [pantauDaftar, pantauDipilih].forEach(function (s) { if (s) s(); });
+            auth.signOut().then(function () {
+                sessionStorage.removeItem("omaopa_user");
+                window.location.href = "index.html";
+            });
+        }
+
+        function esc(t) { return escapeHtmlAman(t); }
+        function angka(n) { return Number(n || 0).toLocaleString("id-ID"); }
+        function rp(n) { return "Rp " + angka(n); }
+        function isoTgl(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+        function keDate(ts) { return ts && typeof ts.toDate === "function" ? ts.toDate() : (ts instanceof Date ? ts : null); }
+        function jam(d) { return d ? ("0" + d.getHours()).slice(-2) + "." + ("0" + d.getMinutes()).slice(-2) : "-"; }
+        function tgl(d) { return d ? ("0" + d.getDate()).slice(-2) + "/" + ("0" + (d.getMonth() + 1)).slice(-2) : "-"; }
+        function hariIni(t) { return isoTgl(t._waktu) === isoTgl(new Date()); }
+        function areaSaya() { return currentUser.area || ""; }
+
+        function mulaiHalaman() {
+            document.getElementById("sidebarContainer").innerHTML = renderSidebar(currentUser, "void");
+            if (!jagaAksesHalaman(currentUser.role, "void")) return;
+            const sub = document.getElementById("subJudul");
+            if (currentUser.role !== "spv") {
+                sub.textContent = "";
+                document.getElementById("dipilih").innerHTML = '<div class="pesan">Halaman ini untuk <b>SPV area</b> (memberi kode void ke kasir untuk transaksi hari ini).' +
+                    (cekAksesHalaman(currentUser.role, "riwayat") ? '<br>Permintaan void bisa di-ACC di <a href="riwayat.html">Riwayat Penjualan</a>.' : '') + '</div>';
+                return;
+            }
+            if (!areaSaya()) {
+                sub.textContent = "";
+                document.getElementById("dipilih").innerHTML = '<div class="pesan">Akun SPV ini belum punya <b>area</b>. Minta admin mengaturnya di Pengaturan › User.</div>';
+                return;
+            }
+            sub.innerHTML = esc(currentUser.nama || "-") + ' · SPV <b>' + esc(areaSaya()) + '</b>';
+            if (idDipilih) pantauTrx(idDipilih);
+            pantauPermintaan();
+            pengaturWaktu = setInterval(function () { if (kodeDipilih) gambarDipilih(); }, 15000);
+        }
+
+        /* ---------- daftar permintaan hari ini di area SPV ---------- */
+        function pantauPermintaan() {
+            if (pantauDaftar) pantauDaftar();
+            pantauDaftar = db.collection("transactions")
+                .where("voidStatus", "==", "menunggu").where("voidMinta.area", "==", areaSaya())
+                .onSnapshot(function (snap) {
+                    const daftar = [];
+                    snap.forEach(function (doc) {
+                        const t = doc.data({ serverTimestamps: "estimate" });
+                        t._id = doc.id; t._waktu = keDate(t.waktu) || new Date(0);
+                        if (t.status === "batal" || (t.voidMinta || {}).ke !== "spv" || !hariIni(t)) return;
+                        daftar.push(t);
+                    });
+                    daftar.sort(function (a, b) { return b._waktu - a._waktu; });
+                    gambarDaftar(daftar);
+                }, function (e) {
+                    document.getElementById("daftar").innerHTML = '<div class="err">Daftar permintaan belum bisa dibaca: ' + esc(e.message) + '</div>';
+                });
+        }
+
+        function gambarDaftar(daftar) {
+            const lain = daftar.filter(function (t) { return t._id !== idDipilih; });
+            let html = '<div class="judul-bag">' + (idDipilih ? 'Permintaan lain hari ini' : 'Permintaan void hari ini') + ' · ' + lain.length + '</div>';
+            if (!lain.length) html += '<div class="pesan">Tidak ada permintaan void' + (idDipilih ? ' lain' : '') + ' yang menunggu di ' + esc(areaSaya()) + '.</div>';
+            lain.forEach(function (t) {
+                const m = t.voidMinta || {};
+                html += '<div class="kartu klik" onclick="pilih(\'' + escJsAttr(t._id) + '\')"><div class="kh"><div><div class="nota">' + esc(t.noNota || t._id) + '</div>' +
+                    '<div class="meta">' + esc(t.outlet || "-") + ' · ' + jam(t._waktu) + ' · ' + esc(m.nama || t.kasirNama || "-") + '</div></div>' +
+                    '<span class="status">' + (t.voidSpv ? '🔑 Kode sudah dibuat' : '⏳ Menunggu') + '</span></div>' +
+                    '<div class="tot" style="font-size:13.5px;"><span>' + esc(m.alasan || "-") + '</span><span>' + rp(t.total) + '</span></div></div>';
+            });
+            document.getElementById("daftar").innerHTML = html;
+        }
+
+        function pilih(id) {
+            idDipilih = id;
+            try { history.replaceState(null, "", "void.html?id=" + encodeURIComponent(id)); } catch (e) { /* abaikan */ }
+            pantauTrx(id);
+            pantauPermintaan();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+
+        /* ---------- transaksi yang dipilih (dari link WA) ---------- */
+        function pantauTrx(id) {
+            if (pantauDipilih) pantauDipilih();
+            trxDipilih = null; kodeDipilih = null;
+            document.getElementById("dipilih").innerHTML = '<div class="pesan">Memuat transaksi...</div>';
+            pantauDipilih = db.collection("transactions").doc(id).onSnapshot(function (doc) {
+                if (!doc.exists) { document.getElementById("dipilih").innerHTML = '<div class="pesan">Transaksi tidak ditemukan.</div>'; return; }
+                const t = doc.data({ serverTimestamps: "estimate" });
+                t._id = doc.id; t._waktu = keDate(t.waktu) || new Date(0);
+                trxDipilih = t;
+                if (t.voidSpv && t.status !== "batal") {
+                    db.collection("kode_void").doc(id).get().then(function (k) {
+                        if (!trxDipilih || trxDipilih._id !== id) return;
+                        kodeDipilih = k.exists ? { kode: k.data().kode, dibuatPada: keDate(k.data().dibuatPada) } : null;
+                        gambarDipilih();
+                    }).catch(function () { kodeDipilih = null; gambarDipilih(); });
+                } else {
+                    kodeDipilih = null;
+                    gambarDipilih();
+                }
+            }, function (e) {
+                document.getElementById("dipilih").innerHTML = '<div class="pesan">Transaksi ini tidak bisa dibuka' +
+                    (e.code === "permission-denied" ? ': bukan permintaan void untuk area kamu.' : ': ' + esc(e.message)) + '</div>';
+            });
+        }
+
+        function gambarDipilih() {
+            const t = trxDipilih;
+            if (!t) return;
+            const m = t.voidMinta || {};
+            let status = '<span class="status">⏳ Menunggu SPV</span>';
+            if (t.status === "batal") status = '<span class="status batal">Void</span>';
+            else if (t.voidStatus === "ditolak") status = '<span class="status batal">Ditolak</span>';
+            else if (t.voidStatus !== "menunggu") status = '<span class="status ok">✓ Berhasil</span>';
+            else if (kodeDipilih) status = '<span class="status ok">✓ Disetujui</span>';
+
+            let html = '<div class="judul-bag">Permintaan dari link</div><div class="kartu on"><div class="kh"><div><div class="nota">' + esc(t.noNota || t._id) + '</div>' +
+                '<div class="meta">' + esc(t.outlet || "-") + ' · ' + tgl(t._waktu) + ' ' + jam(t._waktu) + ' · ' + esc(t.kasirNama || "-") + '</div></div>' + status + '</div>' +
+                '<div class="garis"></div>';
+            (t.items || []).forEach(function (it) {
+                html += '<div class="it"><span><span class="q">' + angka(it.qty) + '</span>' + esc(it.nama) + '</span><b>' + angka((Number(it.harga) || 0) * (Number(it.qty) || 0)) + '</b></div>';
+            });
+            html += '<div class="tot"><span>Total · ' + esc(t.metodeBayar || "Tunai") + '</span><span>' + rp(t.total) + '</span></div>';
+            if (m.alasan) html += '<div class="alasan">Alasan: <b>' + esc(m.alasan) + '</b>' + (m.catatan ? '<br>' + esc(m.catatan) : '') + '<br><span style="font-size:11.5px;">Diajukan ' + esc(m.nama || "-") + (keDate(m.waktu) ? ' · ' + jam(keDate(m.waktu)) : '') + '</span></div>';
+            html += '</div>';
+
+            if (t.status === "batal") {
+                html += '<div class="pesan">Transaksi ini sudah di-void' + (t.voidNama ? ' oleh ' + esc(t.voidNama) : '') + '.</div>';
+            } else if (t.voidStatus === "ditolak") {
+                html += '<div class="pesan">Permintaan ini sudah ditolak' + (t.voidTolakNama ? ' oleh ' + esc(t.voidTolakNama) : '') + '.</div>';
+            } else if (t.voidStatus !== "menunggu") {
+                html += '<div class="pesan">Tidak ada permintaan void untuk transaksi ini.</div>';
+            } else if (m.ke !== "spv" || !hariIni(t)) {
+                html += '<div class="pesan">Transaksi dari hari sebelumnya: persetujuannya oleh <b>Accounting</b> di Riwayat Penjualan.</div>';
+            } else if (kodeDipilih) {
+                const sampai = kodeDipilih.dibuatPada ? new Date(kodeDipilih.dibuatPada.getTime() + BERLAKU_MENIT * 60000) : null;
+                const habis = !sampai || sampai <= new Date();
+                html += '<div class="kartu kode-box"><div class="ok">✓ Disetujui</div><div class="kecil">Berikan kode ini ke kasir</div>' +
+                    '<div class="kode-besar">' + esc(kodeDipilih.kode.slice(0, 3) + " " + kodeDipilih.kode.slice(3)) + '</div>' +
+                    '<div class="timer' + (habis ? ' habis' : '') + '">' + (habis ? 'Kode sudah kedaluwarsa' : 'berlaku sampai ' + jam(sampai)) + '</div>' +
+                    '<div class="kecil">Hanya berlaku untuk nota <b>' + esc(t.noNota || t._id) + '</b>, sekali pakai.</div>' +
+                    (habis ? '' : '<button class="b-wa" onclick="balasWa()">🟢 Balas kode ke kasir via WA</button>') +
+                    '<button class="b-sek" onclick="setujui()">' + (habis ? 'Buat kode baru' : 'Buat ulang kode') + '</button></div>';
+            } else {
+                html += '<div class="tb"><button class="tolak" id="btnTolak" onclick="tolak()">Tolak</button><button class="setuju" id="btnSetuju" onclick="setujui()">Setujui</button></div>';
+            }
+            html += '<div id="errAksi"></div>';
+            document.getElementById("dipilih").innerHTML = html;
+        }
+
+        function tampilErr(pesan) {
+            const el = document.getElementById("errAksi");
+            if (el) el.innerHTML = '<div class="err">' + pesan + '</div>';
+        }
+        function kunciTombol(v) { ["btnTolak", "btnSetuju"].forEach(function (id) { const b = document.getElementById(id); if (b) b.disabled = v; }); }
+
+        function kodeAcak() {
+            const a = new Uint32Array(1);
+            (window.crypto || window.msCrypto).getRandomValues(a);
+            return ("00000" + (a[0] % 1000000)).slice(-6);
+        }
+
+        function setujui() {
+            const t = trxDipilih;
+            if (!t) return;
+            kunciTombol(true);
+            const kode = kodeAcak();
+            const ts = firebase.firestore.FieldValue.serverTimestamp();
+            const batch = db.batch();
+            batch.set(db.collection("kode_void").doc(t._id), {
+                kode: kode, outlet: t.outlet, area: areaSaya(),
+                spvUid: currentUser.uid, spvNama: currentUser.nama || "", dibuatPada: ts
+            });
+            batch.update(db.collection("transactions").doc(t._id), { voidSpv: { uid: currentUser.uid, nama: currentUser.nama || "", waktu: ts } });
+            batch.commit().then(function () {
+                kodeDipilih = { kode: kode, dibuatPada: new Date() };
+                gambarDipilih();
+            }).catch(function (e) {
+                kunciTombol(false);
+                tampilErr(e.code === "permission-denied"
+                    ? "Ditolak aturan Firestore: transaksi bukan dari area kamu, bukan transaksi hari ini, atau permintaannya sudah tidak menunggu."
+                    : "Gagal: " + esc(e.message));
+            });
+        }
+
+        function tolak() {
+            const t = trxDipilih;
+            if (!t) return;
+            const alasan = prompt("Alasan menolak permintaan void (opsional):", "");
+            if (alasan === null) return;
+            kunciTombol(true);
+            db.collection("transactions").doc(t._id).update({
+                voidStatus: "ditolak", voidTolakAlasan: alasan || "",
+                voidTolakUid: currentUser.uid, voidTolakNama: currentUser.nama || "",
+                voidTolakPada: firebase.firestore.FieldValue.serverTimestamp()
+            }).catch(function (e) { kunciTombol(false); tampilErr("Gagal menolak: " + esc(e.message)); });
+        }
+
+        function balasWa() {
+            const t = trxDipilih;
+            if (!t || !kodeDipilih) return;
+            const sampai = kodeDipilih.dibuatPada ? new Date(kodeDipilih.dibuatPada.getTime() + BERLAKU_MENIT * 60000) : null;
+            const teks = "Kode void nota " + (t.noNota || t._id) + " (" + (t.outlet || "") + "): *" + kodeDipilih.kode + "*" +
+                (sampai ? "\nberlaku sampai " + jam(sampai) : "");
+            window.open("https://wa.me/?text=" + encodeURIComponent(teks), "_blank");
+        }
+    </script>
+</body>
+</html>
