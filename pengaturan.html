@@ -69,6 +69,13 @@
         .action-btn.danger { color: #c0392b; }
         .loading-state, .empty-state { text-align: center; color: #6b7280; font-size: 12px; padding: 30px 0; }
         .area-title { font-size: 12px; font-weight: 700; color: #b06d09; text-transform: uppercase; margin: 16px 0 8px; }
+        .spv-area-kotak { background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 12px 14px; margin-bottom: 6px; }
+        .spv-area-judul { font-size: 13px; font-weight: 800; color: #12305C; }
+        .spv-area-sub { font-size: 11px; color: #6b7280; margin: 2px 0 6px; }
+        .spv-area-baris { display: flex; align-items: center; gap: 10px; border-top: 1px solid #eef1f5; padding: 8px 0; font-size: 12px; }
+        .spv-area-tag { flex: 0 0 auto; font-size: 10.5px; font-weight: 800; border-radius: 8px; padding: 3px 9px; background: #E7EEF8; color: #12305C; }
+        .spv-area-isi { flex: 1; min-width: 0; }
+        .spv-area-isi small { display: block; color: #8A95A5; font-size: 10.5px; margin-top: 2px; }
 
         .kategori-section { margin-bottom: 20px; }
         .kategori-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
@@ -207,6 +214,23 @@
         </div>
     </div>
 
+    <div class="modal-overlay" id="modalAreaSpv">
+        <div class="modal-box">
+            <h3 id="asJudul">SPV Area</h3>
+            <div class="modal-hint" id="asInfo"></div>
+            <label>Nama SPV</label>
+            <input type="text" id="asNama" placeholder="Rina">
+            <label>No. WhatsApp SPV</label>
+            <input type="text" id="asNoWa" inputmode="tel" placeholder="0812xxxxxxxx">
+            <div class="modal-hint" style="margin-top:6px;">Dipakai kasir semua outlet di area ini saat mengajukan void. Kosongkan keduanya untuk menghapus.</div>
+            <div class="err-text" id="asError"></div>
+            <div class="modal-actions">
+                <button class="btn-cancel" onclick="AreaSpv_tutup()">Batal</button>
+                <button class="btn-save" id="asSimpan" onclick="AreaSpv_simpan()">Simpan</button>
+            </div>
+        </div>
+    </div>
+
     <div class="modal-overlay" id="modalOutlet">
         <div class="modal-box">
             <h3>Tambah Outlet</h3>
@@ -247,8 +271,7 @@
             <div id="uInputSpvBlok" style="display:none;">
                 <label>Area SPV</label>
                 <select id="uInputArea"></select>
-                <label>No. WhatsApp <span style="font-weight:400; color:#8a96a8;">(opsional)</span></label>
-                <input type="text" id="uInputNoWa" inputmode="tel" placeholder="0812xxxxxxxx">
+                <div style="font-size:11px; color:#8a96a8; margin-top:6px;">No. WhatsApp SPV diatur per area di Pengaturan › Outlet.</div>
             </div>
             <div class="err-text" id="uFormErrorTambah"></div>
             <div class="modal-actions">
@@ -273,8 +296,7 @@
             <div id="uEditSpvBlok" style="display:none;">
                 <label>Area SPV</label>
                 <select id="uEditArea"></select>
-                <label>No. WhatsApp <span style="font-weight:400; color:#8a96a8;">(opsional)</span></label>
-                <input type="text" id="uEditNoWa" inputmode="tel" placeholder="0812xxxxxxxx">
+                <div style="font-size:11px; color:#8a96a8; margin-top:6px;">No. WhatsApp SPV diatur per area di Pengaturan › Outlet.</div>
             </div>
             <div class="err-text" id="uFormErrorEdit"></div>
             <div class="modal-actions">
@@ -502,6 +524,9 @@
         let modeUnsubscribe = null;
         let produkUnsubscribe = null;
         let outletUnsubscribe = null;
+        let areaSpvUnsubscribe = null;
+        let areaSpvData = {};          // { "Area 1": { nama, noWa } } (koleksi area_spv)
+        let outletPerArea = null;      // { area: [outlet] } dari snapshot outlets terakhir
         let userOutletUnsubscribe = null;
         let userUnsubscribe = null;
         let promoUnsubscribe = null;
@@ -518,6 +543,7 @@
             if (modeUnsubscribe) { modeUnsubscribe(); modeUnsubscribe = null; }
             if (produkUnsubscribe) { produkUnsubscribe(); produkUnsubscribe = null; }
             if (outletUnsubscribe) { outletUnsubscribe(); outletUnsubscribe = null; }
+            if (areaSpvUnsubscribe) { areaSpvUnsubscribe(); areaSpvUnsubscribe = null; }
             if (userOutletUnsubscribe) { userOutletUnsubscribe(); userOutletUnsubscribe = null; }
             if (userUnsubscribe) { userUnsubscribe(); userUnsubscribe = null; }
             if (promoUnsubscribe) { promoUnsubscribe(); promoUnsubscribe = null; }
@@ -1397,12 +1423,23 @@
         // Realtime: hanya daftar outlet yang di-render ulang, modal tidak disentuh.
         function Outlet_load() {
             if (outletUnsubscribe) { outletUnsubscribe(); outletUnsubscribe = null; }
+            if (areaSpvUnsubscribe) { areaSpvUnsubscribe(); areaSpvUnsubscribe = null; }
             if (sectionAktif !== "outlet") return;
+            outletPerArea = null;
+
+            // Kontak SPV per area (realtime)
+            areaSpvUnsubscribe = db.collection("area_spv").onSnapshot(function (snap) {
+                areaSpvData = {};
+                snap.forEach(function (doc) { areaSpvData[doc.id] = doc.data(); });
+                Outlet_gambar();
+            }, function (error) {
+                console.warn("SPV per area belum bisa dibaca:", error.message);
+            });
 
             outletUnsubscribe = db.collection("outlets").onSnapshot(function (snapshot) {
                 const container = document.getElementById("outletContainer");
                 if (!container) return;
-                if (snapshot.empty) { container.innerHTML = '<div class="empty-state">Belum ada outlet.</div>'; return; }
+                if (snapshot.empty) { outletPerArea = {}; container.innerHTML = '<div class="empty-state">Belum ada outlet.</div>'; return; }
 
                 const perArea = { "Area 1": [], "Area 2": [], "Area 3": [] };
                 snapshot.forEach(function (doc) {
@@ -1411,30 +1448,95 @@
                     if (!perArea[area]) perArea[area] = [];
                     perArea[area].push({ nama: doc.id, alamat: data.alamat || "", linkMaps: data.linkMaps || "" });
                 });
-
-                let html = "";
-                Object.keys(perArea).forEach(function (area) {
-                    const outlets = perArea[area];
-                    if (outlets.length === 0) return;
-                    outlets.sort(function (a, b) { return a.nama.localeCompare(b.nama); });
-                    html += '<div class="area-title">' + escapeHtmlAman(area) + ' (' + outlets.length + ')</div>';
-                    html += '<table><thead><tr><th>Nama Outlet</th><th>Alamat</th><th></th></tr></thead><tbody>';
-                    outlets.forEach(function (o) {
-                        const alamatText = o.alamat ? escapeHtmlAman(o.alamat) : '<span style="color:#a8b3c2;">-</span>';
-                        const mapsIcon = (o.linkMaps && /^https?:\/\//i.test(o.linkMaps)) ? ' <a href="' + escapeHtmlAman(o.linkMaps) + '" target="_blank" rel="noopener" style="color:#e87913;">(Maps)</a>' : '';
-                        html += '<tr><td>' + escapeHtmlAman(o.nama) + '</td>' +
-                            '<td style="font-size:11px; color:#52606d;">' + alamatText + mapsIcon + '</td>' +
-                            '<td style="text-align:right; white-space:nowrap;">' +
-                                '<button class="action-btn" onclick="Outlet_bukaModalEdit(\'' + escJsAttr(o.nama) + '\')">Edit</button>' +
-                                '<button class="action-btn danger" onclick="Outlet_hapus(\'' + escJsAttr(o.nama) + '\')">Hapus</button></td></tr>';
-                    });
-                    html += '</tbody></table>';
-                });
-                container.innerHTML = html;
+                outletPerArea = perArea;
+                Outlet_gambar();
             }, function (error) {
                 const container = document.getElementById("outletContainer");
                 if (container) container.innerHTML = '<div class="empty-state">Gagal memuat: ' + escapeHtmlAman(error.message) + '</div>';
             });
+        }
+
+        function Outlet_samarkanWa(hp) {
+            const d = String(hp || "").replace(/\D/g, "");
+            return d.length > 8 ? d.slice(0, 4) + "****" + d.slice(-4) : d;
+        }
+
+        function Outlet_gambar() {
+            const container = document.getElementById("outletContainer");
+            if (!container || !outletPerArea || !Object.keys(outletPerArea).length) return;
+            const perArea = outletPerArea;
+            const areas = Object.keys(perArea).filter(function (a) { return perArea[a].length; });
+
+            // Kotak SPV per area
+            let html = '<div class="spv-area-kotak"><div class="spv-area-judul">SPV per Area</div>' +
+                '<div class="spv-area-sub">Nomor WhatsApp SPV dipakai kasir semua outlet di area tersebut saat mengajukan void.</div>';
+            areas.forEach(function (area) {
+                const k = areaSpvData[area];
+                const isi = k && (k.nama || k.noWa);
+                const outletTeks = perArea[area].map(function (o) { return o.nama; }).sort().join(", ");
+                html += '<div class="spv-area-baris"><span class="spv-area-tag">' + escapeHtmlAman(area) + '</span>' +
+                    '<div class="spv-area-isi">' + (isi
+                        ? '<b>' + escapeHtmlAman(k.nama || "SPV") + '</b>' + (k.noWa ? ' · ' + escapeHtmlAman(Outlet_samarkanWa(k.noWa)) : ' · <span style="color:#B03A2E;">no. WA belum diisi</span>')
+                        : '<b style="color:#B03A2E;">Belum diisi</b>') +
+                    '<small>' + escapeHtmlAman(outletTeks) + '</small></div>' +
+                    '<button class="action-btn" onclick="AreaSpv_buka(\'' + escJsAttr(area) + '\')">' + (isi ? 'Ubah' : 'Isi') + '</button></div>';
+            });
+            html += '</div>';
+
+            Object.keys(perArea).forEach(function (area) {
+                const outlets = perArea[area];
+                if (outlets.length === 0) return;
+                outlets.sort(function (a, b) { return a.nama.localeCompare(b.nama); });
+                html += '<div class="area-title">' + escapeHtmlAman(area) + ' (' + outlets.length + ')</div>';
+                html += '<table><thead><tr><th>Nama Outlet</th><th>Alamat</th><th></th></tr></thead><tbody>';
+                outlets.forEach(function (o) {
+                    const alamatText = o.alamat ? escapeHtmlAman(o.alamat) : '<span style="color:#a8b3c2;">-</span>';
+                    const mapsIcon = (o.linkMaps && /^https?:\/\//i.test(o.linkMaps)) ? ' <a href="' + escapeHtmlAman(o.linkMaps) + '" target="_blank" rel="noopener" style="color:#e87913;">(Maps)</a>' : '';
+                    html += '<tr><td>' + escapeHtmlAman(o.nama) + '</td>' +
+                        '<td style="font-size:11px; color:#52606d;">' + alamatText + mapsIcon + '</td>' +
+                        '<td style="text-align:right; white-space:nowrap;">' +
+                            '<button class="action-btn" onclick="Outlet_bukaModalEdit(\'' + escJsAttr(o.nama) + '\')">Edit</button>' +
+                            '<button class="action-btn danger" onclick="Outlet_hapus(\'' + escJsAttr(o.nama) + '\')">Hapus</button></td></tr>';
+                });
+                html += '</tbody></table>';
+            });
+            container.innerHTML = html;
+        }
+
+        /* ---------- SPV per area (koleksi area_spv, ID = nama area) ----------
+           { nama, noWa (angka saja), diubahUid, diubahNama, diubahPada }.
+           Dibaca kasir saat mengajukan void (riwayat.html). */
+        let AreaSpv_area = null;
+        function AreaSpv_buka(area) {
+            AreaSpv_area = area;
+            const k = areaSpvData[area] || {};
+            document.getElementById("asJudul").textContent = "SPV " + area;
+            document.getElementById("asInfo").textContent = "Berlaku untuk: " + ((outletPerArea && outletPerArea[area]) || []).map(function (o) { return o.nama; }).sort().join(", ");
+            document.getElementById("asNama").value = k.nama || "";
+            document.getElementById("asNoWa").value = k.noWa || "";
+            document.getElementById("asError").style.display = "none";
+            document.getElementById("modalAreaSpv").classList.add("open");
+        }
+        function AreaSpv_tutup() { document.getElementById("modalAreaSpv").classList.remove("open"); AreaSpv_area = null; }
+        function AreaSpv_simpan() {
+            const nama = document.getElementById("asNama").value.trim();
+            const noWa = document.getElementById("asNoWa").value.replace(/[^\d]/g, "");
+            const err = document.getElementById("asError");
+            const salah = function (p) { err.textContent = p; err.style.display = "block"; };
+            err.style.display = "none";
+            if (noWa && noWa.length < 9) return salah("No. WhatsApp kurang lengkap.");
+            if (noWa && !nama) return salah("Isi nama SPV.");
+            const btn = document.getElementById("asSimpan");
+            btn.disabled = true;
+            const ref = db.collection("area_spv").doc(AreaSpv_area);
+            const proses = (!nama && !noWa) ? ref.delete() : ref.set({
+                nama: nama, noWa: noWa,
+                diubahUid: currentUser.uid || "", diubahNama: currentUser.nama || "",
+                diubahPada: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            proses.then(function () { AreaSpv_tutup(); })
+                .catch(function (e) { salah("Gagal menyimpan: " + e.message); })
+                .then(function () { btn.disabled = false; });
         }
 
         let Outlet_editingNama = null;
@@ -1596,7 +1698,7 @@
                 snapshot.forEach(function (doc) {
                     const u = doc.data();
                     rows.push({ uid: doc.id, nama: u.nama || "-", role: u.role || "-",
-                        outlet: (u.role === "kasir" && u.outlet) ? u.outlet : (u.role === "spv" && u.area ? u.area + (u.noWa ? " · WA " + u.noWa : "") : "-") });
+                        outlet: (u.role === "kasir" && u.outlet) ? u.outlet : (u.role === "spv" && u.area ? u.area : "-") });
                 });
                 rows.sort(function (a, b) { return a.nama.localeCompare(b.nama); });
 
@@ -1619,15 +1721,12 @@
             document.getElementById(prefix + "SpvBlok").style.display = role === "spv" ? "block" : "none";
         }
 
-        // No. WA disimpan angka saja (0812..., 62812..., +62 812-... -> digit)
-        function User_rapikanWa(v) { return String(v || "").replace(/[^\d]/g, ""); }
 
         function User_bukaModalTambah() {
             document.getElementById("uInputUsername").value = "";
             document.getElementById("uInputPassword").value = "";
             document.getElementById("uInputNama").value = "";
             document.getElementById("uInputRole").value = "kasir";
-            document.getElementById("uInputNoWa").value = "";
             User_aturOutlet("uInput");
             document.getElementById("uFormErrorTambah").style.display = "none";
             document.getElementById("modalUserTambah").classList.add("open");
@@ -1642,14 +1741,12 @@
             const role = document.getElementById("uInputRole").value;
             const outlet = document.getElementById("uInputOutlet").value;
             const area = document.getElementById("uInputArea").value;
-            const noWa = User_rapikanWa(document.getElementById("uInputNoWa").value);
             const errBox = document.getElementById("uFormErrorTambah");
             const btn = document.getElementById("uBtnSimpanTambah");
 
             if (!username || !password || !nama || (role === "kasir" && !outlet)) { errBox.textContent = "Semua kolom wajib diisi."; errBox.style.display = "block"; return; }
             if (password.length < 6) { errBox.textContent = "Password minimal 6 karakter."; errBox.style.display = "block"; return; }
             if (role === "spv" && !area) { errBox.textContent = "SPV wajib punya area."; errBox.style.display = "block"; return; }
-            if (role === "spv" && noWa && noWa.length < 9) { errBox.textContent = "No. WhatsApp kurang lengkap (boleh dikosongkan)."; errBox.style.display = "block"; return; }
 
             const email = username.trim().toLowerCase() + "@omaopa.internal";
             btn.disabled = true; btn.textContent = "Menyimpan...";
@@ -1661,7 +1758,7 @@
                 .then(function (cred) {
                     const profil = { nama: nama, role: role };
                     if (role === "kasir") profil.outlet = outlet;
-                    if (role === "spv") { profil.area = area; if (noWa) profil.noWa = noWa; }
+                    if (role === "spv") profil.area = area;
                     return db.collection("users").doc(cred.user.uid).set(profil);
                 })
                 .then(function () { return secondaryAuth.signOut(); })
@@ -1686,7 +1783,6 @@
                     selArea.insertAdjacentHTML("beforeend", '<option value="' + escapeHtmlAman(u.area) + '">' + escapeHtmlAman(u.area) + '</option>');
                 }
                 if (u.area) selArea.value = u.area;
-                document.getElementById("uEditNoWa").value = u.noWa || "";
                 User_aturOutlet("uEdit");
                 document.getElementById("uFormErrorEdit").style.display = "none";
                 document.getElementById("modalUserEdit").classList.add("open");
@@ -1700,17 +1796,15 @@
             const role = document.getElementById("uEditRole").value;
             const outlet = document.getElementById("uEditOutlet").value;
             const area = document.getElementById("uEditArea").value;
-            const noWa = User_rapikanWa(document.getElementById("uEditNoWa").value);
             const errBox = document.getElementById("uFormErrorEdit");
             if (!nama || (role === "kasir" && !outlet)) { errBox.textContent = "Nama dan outlet wajib diisi."; errBox.style.display = "block"; return; }
             if (role === "spv" && !area) { errBox.textContent = "SPV wajib punya area."; errBox.style.display = "block"; return; }
-            if (role === "spv" && noWa && noWa.length < 9) { errBox.textContent = "No. WhatsApp kurang lengkap (boleh dikosongkan)."; errBox.style.display = "block"; return; }
 
             const hapus = firebase.firestore.FieldValue.delete();
             const data = { nama: nama, role: role };
             data.outlet = role === "kasir" ? outlet : hapus;
             data.area = role === "spv" ? area : hapus;
-            data.noWa = role === "spv" && noWa ? noWa : hapus;
+            data.noWa = hapus;   // no. WA SPV sekarang per area (area_spv)
             db.collection("users").doc(User_editingUid).update(data)
                 .then(function () { User_tutupModalEdit(); })
                 .catch(function (error) { errBox.textContent = "Gagal menyimpan: " + error.message; errBox.style.display = "block"; });

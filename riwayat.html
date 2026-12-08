@@ -562,7 +562,7 @@
         /* =====================================================================
            VOID TRANSAKSI (semua void wajib persetujuan)
            - Kasir, transaksi HARI INI: "Ajukan void" ke SPV area outlet
-             (voidMinta.ke "spv", area, spvUid, spvNama) + pesan WhatsApp berisi
+             (voidMinta.ke "spv", area, spvNama dari area_spv) + pesan WhatsApp berisi
              link void.html. SPV menyetujui di void.html -> kode 6 angka
              (koleksi kode_void/<id transaksi>, berlaku 15 menit, tidak bisa
              dibaca kasir) + voidSpv di transaksi. Kasir memasukkan kode ->
@@ -671,14 +671,19 @@
 
         /* ---------- SPV area outlet (untuk kasir) ---------- */
         // Area outlet (outlet tanpa field area = "Area 1") lalu daftar user role spv di area itu
+        /* Kontak SPV area outlet (koleksi area_spv, ID = nama area: { nama, noWa },
+           diisi di Pengaturan › Outlet › SPV per Area) + cek ada akun SPV di area itu
+           (yang bisa membuat kode). daftar: [{ uid, nama, noWa }] berisi 0/1 kontak. */
         function muatSpv(outlet) {
             return db.collection("outlets").doc(outlet).get().then(function (doc) {
                 const area = (doc.exists && doc.data().area) || "Area 1";
-                return db.collection("users").where("role", "==", "spv").where("area", "==", area).get().then(function (snap) {
-                    const daftar = [];
-                    snap.forEach(function (d) { const u = d.data(); daftar.push({ uid: d.id, nama: u.nama || "-", noWa: u.noWa || "" }); });
-                    daftar.sort(function (a, b) { return a.nama.localeCompare(b.nama); });
-                    return { area: area, daftar: daftar };
+                return Promise.all([
+                    db.collection("area_spv").doc(area).get().then(function (d) { return d.exists ? d.data() : null; }).catch(function () { return null; }),
+                    db.collection("users").where("role", "==", "spv").where("area", "==", area).get().then(function (snap) { return snap.size; }).catch(function () { return -1; })
+                ]).then(function (h) {
+                    const k = h[0];
+                    const daftar = k && (k.noWa || k.nama) ? [{ uid: "area", nama: k.nama || ("SPV " + area), noWa: k.noWa || "" }] : [];
+                    return { area: area, daftar: daftar, adaAkun: h[1] !== 0 };
                 });
             });
         }
@@ -716,16 +721,20 @@
             const el = document.getElementById("vSpvBlok");
             if (voidMode !== "spv") { el.innerHTML = ""; return; }
             if (!dataSpv) { el.innerHTML = '<div class="mv-spv-kosong">Memuat SPV area…</div>'; return; }
-            if (!dataSpv.daftar.length) {
-                el.innerHTML = '<label>SPV ' + esc(dataSpv.area) + '</label><div class="mv-spv-kosong">Belum ada akun SPV untuk <b>' + esc(dataSpv.area) +
-                    '</b>. Pesan WhatsApp tetap bisa dikirim (pilih kontak SPV sendiri), tapi kode hanya bisa dibuat oleh akun SPV area ini. Minta admin menambahkannya di Pengaturan › User.</div>';
-                return;
-            }
-            el.innerHTML = '<label>SPV ' + esc(dataSpv.area) + '</label>' + dataSpv.daftar.map(function (s) {
+            let html = '<label>Dikirim ke · SPV ' + esc(dataSpv.area) + '</label>';
+            const s = dataSpv.daftar[0];
+            if (s && s.noWa) {
                 const ini = s.nama.split(/\s+/).map(function (k) { return k.charAt(0); }).join("").slice(0, 2).toUpperCase();
-                return '<button type="button" class="mv-spv' + (spvDipilih === s.uid ? ' on' : '') + '" onclick="pilihSpv(\'' + escJsAttr(s.uid) + '\')">' +
-                    '<span class="av">' + esc(ini) + '</span><span>' + esc(s.nama) + '<small>' + (s.noWa ? 'WA ' + esc(samarkanWa(s.noWa)) : 'no. WA tidak diisi: pilih kontak di WhatsApp') + '</small></span></button>';
-            }).join("");
+                html += '<div class="mv-spv on"><span class="av">' + esc(ini) + '</span><span>' + esc(s.nama) + ' (SPV ' + esc(dataSpv.area) + ')' +
+                    '<small>WA ' + esc(samarkanWa(s.noWa)) + '</small></span></div>';
+            } else {
+                html += '<div class="mv-spv-kosong">Nomor WA SPV <b>' + esc(dataSpv.area) + '</b> belum diisi. WhatsApp tetap terbuka, pilih kontak SPV sendiri. ' +
+                    'Minta admin mengisinya di Pengaturan › Outlet › SPV per Area.</div>';
+            }
+            if (!dataSpv.adaAkun) {
+                html += '<div class="mv-spv-kosong">Belum ada <b>akun SPV</b> untuk ' + esc(dataSpv.area) + ', padahal kode hanya bisa dibuat oleh akun SPV. Minta admin membuatnya di Pengaturan › User.</div>';
+            }
+            el.innerHTML = html;
         }
         function pilihSpv(uid) { spvDipilih = uid; renderSpv(); aturTombolSimpan(); }
         function spvTerpilih() { return dataSpv && dataSpv.daftar.find(function (s) { return s.uid === spvDipilih; }) || null; }
@@ -840,7 +849,7 @@
                     waktu: firebase.firestore.FieldValue.serverTimestamp(), ke: voidMode };
                 if (voidMode === "spv") {
                     minta.area = dataSpv ? dataSpv.area : "";
-                    if (spv) { minta.spvUid = spv.uid; minta.spvNama = spv.nama; }
+                    if (spv) minta.spvNama = spv.nama;
                 }
                 db.collection("transactions").doc(id).update({ voidStatus: "menunggu", voidMinta: minta }).then(function () {
                     if (jendela) arahkanWa(jendela, spv ? spv.noWa : "", pesanWaVoid(t, voidAlasan, catatan));
@@ -869,7 +878,7 @@
             const m = t.voidMinta || {};
             const jendela = siapkanJendelaWa();
             muatSpv(t.outlet).then(function (h) {
-                const spv = h.daftar.find(function (s) { return s.uid === m.spvUid && s.noWa; }) || h.daftar.find(function (s) { return s.noWa; });
+                const spv = h.daftar.find(function (s) { return s.noWa; });
                 arahkanWa(jendela, spv ? spv.noWa : "", pesanWaVoid(t, m.alasan || "-", m.catatan || ""));
             }).catch(function () { arahkanWa(jendela, "", pesanWaVoid(t, m.alasan || "-", m.catatan || "")); });
         }
