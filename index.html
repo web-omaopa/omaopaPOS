@@ -599,6 +599,9 @@
                         // role lain diarahkan ke Beranda sebagai halaman ringkasan
                         if (userData.role === "kasir") {
                             window.location.href = "pos.html";
+                        } else if (userData.role === "spv") {
+                            // SPV langsung ke Persetujuan Void
+                            window.location.href = "void.html";
                         } else {
                             window.location.href = "beranda.html";
                         }

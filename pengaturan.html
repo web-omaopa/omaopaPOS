@@ -12,7 +12,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-storage-compat.js"></script>
-    <script src="roles.js?v=20261123e"></script>
+    <script src="roles.js?v=20261208a"></script>
     <script src="keuangan.js?v=20261120a"></script>
     <script src="kas.js?v=20261120a"></script>
 
@@ -244,6 +244,12 @@
                 <label>Outlet</label>
                 <select id="uInputOutlet"></select>
             </div>
+            <div id="uInputSpvBlok" style="display:none;">
+                <label>Area SPV</label>
+                <select id="uInputArea"></select>
+                <label>No. WhatsApp <span style="font-weight:400; color:#8a96a8;">(opsional)</span></label>
+                <input type="text" id="uInputNoWa" inputmode="tel" placeholder="0812xxxxxxxx">
+            </div>
             <div class="err-text" id="uFormErrorTambah"></div>
             <div class="modal-actions">
                 <button class="btn-cancel" onclick="User_tutupModalTambah()">Batal</button>
@@ -263,6 +269,12 @@
             <div id="uEditOutletBlok">
                 <label>Outlet</label>
                 <select id="uEditOutlet"></select>
+            </div>
+            <div id="uEditSpvBlok" style="display:none;">
+                <label>Area SPV</label>
+                <select id="uEditArea"></select>
+                <label>No. WhatsApp <span style="font-weight:400; color:#8a96a8;">(opsional)</span></label>
+                <input type="text" id="uEditNoWa" inputmode="tel" placeholder="0812xxxxxxxx">
             </div>
             <div class="err-text" id="uFormErrorEdit"></div>
             <div class="modal-actions">
@@ -454,7 +466,7 @@
         let currentUser = null;
         let daftarKategoriProduk = [];
         let daftarModePenjualan = [];
-        const ROLE_LIST = ["management", "admin", "owner", "kasir", "forecaster"];
+        const ROLE_LIST = ["management", "admin", "owner", "kasir", "forecaster", "spv", "accounting"];
 
         // Salinan hak akses bawaan dari roles.js, diambil sebelum data dari
         // database menimpa ROLE_PERMISSIONS. Dipakai untuk menampilkan nilai
@@ -1545,8 +1557,19 @@
 
             userOutletUnsubscribe = db.collection("outlets").onSnapshot(function (snapshot) {
                 let outlets = [];
-                snapshot.forEach(function (doc) { outlets.push(doc.id); });
+                const areaSet = {};
+                snapshot.forEach(function (doc) { outlets.push(doc.id); areaSet[doc.data().area || "Area 1"] = true; });
                 outlets.sort();
+                // Area untuk SPV: semua area yang dipakai outlet
+                const areas = Object.keys(areaSet).sort(function (a, b) { return a.localeCompare(b, "id", { numeric: true }); });
+                ["uInputArea", "uEditArea"].forEach(function (idSelect) {
+                    const select = document.getElementById(idSelect);
+                    const nilaiLama = select.value || select.dataset.nilai || "";
+                    const daftar = areas.slice();
+                    if (nilaiLama && daftar.indexOf(nilaiLama) === -1) daftar.push(nilaiLama);
+                    select.innerHTML = daftar.map(function (a) { return '<option value="' + escapeHtmlAman(a) + '">' + escapeHtmlAman(a) + '</option>'; }).join("");
+                    if (nilaiLama) select.value = nilaiLama;
+                });
                 const optionsHtml = outlets.map(function (o) { return '<option value="' + escapeHtmlAman(o) + '">' + escapeHtmlAman(o) + '</option>'; }).join("");
                 ["uInputOutlet", "uEditOutlet"].forEach(function (idSelect) {
                     const select = document.getElementById(idSelect);
@@ -1572,7 +1595,8 @@
                 let rows = [];
                 snapshot.forEach(function (doc) {
                     const u = doc.data();
-                    rows.push({ uid: doc.id, nama: u.nama || "-", role: u.role || "-", outlet: (u.role === "kasir" && u.outlet) ? u.outlet : "-" });
+                    rows.push({ uid: doc.id, nama: u.nama || "-", role: u.role || "-",
+                        outlet: (u.role === "kasir" && u.outlet) ? u.outlet : (u.role === "spv" && u.area ? u.area + (u.noWa ? " · WA " + u.noWa : "") : "-") });
                 });
                 rows.sort(function (a, b) { return a.nama.localeCompare(b.nama); });
 
@@ -1588,17 +1612,22 @@
             });
         }
 
-        // Outlet hanya untuk role kasir; role lain tidak terikat outlet
+        // Outlet hanya untuk role kasir; area & no. WA hanya untuk SPV
         function User_aturOutlet(prefix) {
-            const kasir = document.getElementById(prefix + "Role").value === "kasir";
-            document.getElementById(prefix + "OutletBlok").style.display = kasir ? "block" : "none";
+            const role = document.getElementById(prefix + "Role").value;
+            document.getElementById(prefix + "OutletBlok").style.display = role === "kasir" ? "block" : "none";
+            document.getElementById(prefix + "SpvBlok").style.display = role === "spv" ? "block" : "none";
         }
+
+        // No. WA disimpan angka saja (0812..., 62812..., +62 812-... -> digit)
+        function User_rapikanWa(v) { return String(v || "").replace(/[^\d]/g, ""); }
 
         function User_bukaModalTambah() {
             document.getElementById("uInputUsername").value = "";
             document.getElementById("uInputPassword").value = "";
             document.getElementById("uInputNama").value = "";
             document.getElementById("uInputRole").value = "kasir";
+            document.getElementById("uInputNoWa").value = "";
             User_aturOutlet("uInput");
             document.getElementById("uFormErrorTambah").style.display = "none";
             document.getElementById("modalUserTambah").classList.add("open");
@@ -1612,11 +1641,15 @@
             const nama = document.getElementById("uInputNama").value.trim();
             const role = document.getElementById("uInputRole").value;
             const outlet = document.getElementById("uInputOutlet").value;
+            const area = document.getElementById("uInputArea").value;
+            const noWa = User_rapikanWa(document.getElementById("uInputNoWa").value);
             const errBox = document.getElementById("uFormErrorTambah");
             const btn = document.getElementById("uBtnSimpanTambah");
 
             if (!username || !password || !nama || (role === "kasir" && !outlet)) { errBox.textContent = "Semua kolom wajib diisi."; errBox.style.display = "block"; return; }
             if (password.length < 6) { errBox.textContent = "Password minimal 6 karakter."; errBox.style.display = "block"; return; }
+            if (role === "spv" && !area) { errBox.textContent = "SPV wajib punya area."; errBox.style.display = "block"; return; }
+            if (role === "spv" && noWa && noWa.length < 9) { errBox.textContent = "No. WhatsApp kurang lengkap (boleh dikosongkan)."; errBox.style.display = "block"; return; }
 
             const email = username.trim().toLowerCase() + "@omaopa.internal";
             btn.disabled = true; btn.textContent = "Menyimpan...";
@@ -1628,6 +1661,7 @@
                 .then(function (cred) {
                     const profil = { nama: nama, role: role };
                     if (role === "kasir") profil.outlet = outlet;
+                    if (role === "spv") { profil.area = area; if (noWa) profil.noWa = noWa; }
                     return db.collection("users").doc(cred.user.uid).set(profil);
                 })
                 .then(function () { return secondaryAuth.signOut(); })
@@ -1647,6 +1681,12 @@
                 document.getElementById("uEditNama").value = u.nama || "";
                 User_pilihRole("uEdit", u.role || "kasir");
                 document.getElementById("uEditOutlet").value = u.outlet || "";
+                const selArea = document.getElementById("uEditArea");
+                if (u.area && !Array.from(selArea.options).some(function (o) { return o.value === u.area; })) {
+                    selArea.insertAdjacentHTML("beforeend", '<option value="' + escapeHtmlAman(u.area) + '">' + escapeHtmlAman(u.area) + '</option>');
+                }
+                if (u.area) selArea.value = u.area;
+                document.getElementById("uEditNoWa").value = u.noWa || "";
                 User_aturOutlet("uEdit");
                 document.getElementById("uFormErrorEdit").style.display = "none";
                 document.getElementById("modalUserEdit").classList.add("open");
@@ -1659,11 +1699,18 @@
             const nama = document.getElementById("uEditNama").value.trim();
             const role = document.getElementById("uEditRole").value;
             const outlet = document.getElementById("uEditOutlet").value;
+            const area = document.getElementById("uEditArea").value;
+            const noWa = User_rapikanWa(document.getElementById("uEditNoWa").value);
             const errBox = document.getElementById("uFormErrorEdit");
             if (!nama || (role === "kasir" && !outlet)) { errBox.textContent = "Nama dan outlet wajib diisi."; errBox.style.display = "block"; return; }
+            if (role === "spv" && !area) { errBox.textContent = "SPV wajib punya area."; errBox.style.display = "block"; return; }
+            if (role === "spv" && noWa && noWa.length < 9) { errBox.textContent = "No. WhatsApp kurang lengkap (boleh dikosongkan)."; errBox.style.display = "block"; return; }
 
+            const hapus = firebase.firestore.FieldValue.delete();
             const data = { nama: nama, role: role };
-            data.outlet = role === "kasir" ? outlet : firebase.firestore.FieldValue.delete();
+            data.outlet = role === "kasir" ? outlet : hapus;
+            data.area = role === "spv" ? area : hapus;
+            data.noWa = role === "spv" && noWa ? noWa : hapus;
             db.collection("users").doc(User_editingUid).update(data)
                 .then(function () { User_tutupModalEdit(); })
                 .catch(function (error) { errBox.textContent = "Gagal menyimpan: " + error.message; errBox.style.display = "block"; });
