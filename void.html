@@ -119,7 +119,8 @@
         let trxDipilih = null, kodeDipilih = null;   // kodeDipilih: { kode, dibuatPada(Date) } atau null
 
         auth.onAuthStateChanged(function (user) {
-            if (!user) { window.location.href = "index.html"; return; }
+            // Belum login (mis. SPV mengetuk link WA): setelah login kembali ke transaksi ini
+            if (!user) { window.location.href = "index.html" + (idDipilih ? "?lanjut=" + encodeURIComponent(idDipilih) : ""); return; }
             muatUserAktif(db, user).then(function (dataUser) {
                 if (!dataUser) { window.location.href = "index.html"; return; }
                 currentUser = dataUser;
